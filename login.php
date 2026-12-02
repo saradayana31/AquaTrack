@@ -6,8 +6,12 @@ $error = "";
 
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
-    $email = trim($_POST['email']);
-    $password = $_POST['password'];
+    $email = trim($_POST['email'] ?? '');
+    $password = $_POST['password'] ?? '';
+
+    if ($email === "" || $password === "") {
+        $error = "Please enter both email  and password.";
+    } else {
 
     // Check Admin
     $stmt = $conn->prepare(
@@ -40,6 +44,9 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     if ($customer = $customerResult->fetch_assoc()) {
 
         if (password_verify($password, $customer['Password'])) {
+
+            session_regenerate_id(true);
+
             $_SESSION['user_id'] = $customer['CustomerID'];
             $_SESSION['user_name'] = $customer['Fullname'];
             $_SESSION['role'] = 'customer';
@@ -50,6 +57,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     }
 
     $error = "Invalid email or password.";
+    }
 }
 ?>
 
@@ -411,6 +419,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
     </div>
 
+    <script src="js/login-validation.js"></script>
 </body>
 
 </html>

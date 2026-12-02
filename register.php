@@ -425,7 +425,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                             <input
                                 type="text"
                                 name="phoneNo"
-                                placeholder="+60 12-345 6789">
+                                placeholder="+60 12-345 6789"
+                                required>
                         </div>
 
                     </div>
@@ -443,7 +444,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                         <label>Delivery address</label>
                         <textarea
                             name="deliveryAddress"
-                            placeholder="Enter your delivery address"></textarea>
+                            placeholder="Enter your delivery address"
+                            required></textarea>
                     </div>
 
                     <div class="form-group">
@@ -481,6 +483,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
     </div>
 
+<script src=".js/register-validation.js"></script>
 </body>
 
 </html>

@@ -11,19 +11,19 @@ document.addEventListener("DOMContentLoaded", function () {
         const password = registerForm.querySelector('[name="password"]').value;
         const confirmPassword = registerForm.querySelector('[name="confirmPassword"]').value;
 
-        let errorMassage = "";
+        let errorMessage = "";
 
         if (fullname === "") {
-            errorMassage += "Please enter your name.\n";
+            errorMessage += "Please enter your name.\n";
         }
 
         if (email === "") {
-            errorMassage += "Please enter your email address.\n";
+            errorMessage += "Please enter your email address.\n";
         } else {
             const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
             if (!emailPattern.test(email)) {
-                errorMassage += "Please enter a valid email address.\n";
+                errorMessage += "Please enter a valid email address.\n";
             }
         }
 
@@ -36,6 +36,8 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         if (phoneNo !== "") {
+            errorMessage += "Please enter your phone number.\n";
+        } else {
             const phonePattern = /^\+?[\d\s-]{9,15}$/;
 
             if (!phonePattern.test(phoneNo)) {
