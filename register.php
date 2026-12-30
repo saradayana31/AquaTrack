@@ -11,7 +11,19 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     $password = $_POST['password'];
     $confirmPassword = $_POST['confirmPassword'];
 
-    if ($password !== $confirmPassword) {
+    if (strlen($password) < 8 || strlen($password) > 20) {
+        $error = "Passwords must be between 8 and 20 characters long.";
+    } elseif (!preg_match('/[A-Z]/', $password)) {
+        $error = "Passwords must contain at least one uppercase letter.";
+    } elseif (!preg_match('/[a-z]/', $password)) {
+        $error = "Passwords must contain at least one lowercase letter.";
+    } elseif (!preg_match('/[0-9]/', $password)) {
+        $error = "Passwords must contain at least one number.";
+    } elseif (!preg_match('/[!@#$%^&*]/', $password)) {
+        $error = "Passwords must contain at least one special character.";
+    } elseif (!preg_match('/\s/', $password)) {
+        $error = "Passwords cannot contain spaces.";
+    } elseif ($password !== $confirmPassword) {
         $error = "Passwords do not match.";
     } else {
         $check = $conn->prepare("SELECT CustomerID FROM customer WHERE Email = ?");
@@ -172,7 +184,19 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                             type="password"
                             name="password"
                             placeholder="Enter password"
+                            minlength="8"
+                            maxlength="20"
                             required>
+
+                        <small class="password-hint">
+                            Password must contain:
+                            <br>- 8-20 characters
+                            <br>- At least one uppercase letter (A-Z)
+                            <br>- At least one lowercase letter (a-z)
+                            <br>- At least one number (0-9)
+                            <br>- At least one special character (!@#$%^&*)
+                            <br>- No spaces
+                        </small>
                     </div>
 
                     <div class="form-group">
@@ -181,6 +205,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                             type="password"
                             name="confirmPassword"
                             placeholder="Confirm password"
+                            minlength="8"
+                            maxlength="20"
                             required>
                     </div>
 

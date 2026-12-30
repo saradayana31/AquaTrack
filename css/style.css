@@ -814,6 +814,14 @@ body.register-page .logo-icon {
             font-size: 12px;
         }
 
+        body.register-page .password-hint {
+            display: block;
+            color: #91a2b3;
+            font-size: 10px;
+            line-height: 1.7;
+            margin-top: 7px;
+        }
+
         /* RESPONSIVE */
 
         @media (max-width: 768px) {
