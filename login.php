@@ -13,50 +13,50 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $error = "Please enter both email  and password.";
     } else {
 
-    // Check Admin
-    $stmt = $conn->prepare(
-        "SELECT AdminID, FullName, Password FROM admin WHERE Email = ?"
-    );
-    $stmt->bind_param("s", $email);
-    $stmt->execute();
-    $adminResult = $stmt->get_result();
+        // Check Admin
+        $stmt = $conn->prepare(
+            "SELECT AdminID, FullName, Password FROM admin WHERE Email = ?"
+        );
+        $stmt->bind_param("s", $email);
+        $stmt->execute();
+        $adminResult = $stmt->get_result();
 
-    if ($admin = $adminResult->fetch_assoc()) {
+        if ($admin = $adminResult->fetch_assoc()) {
 
-        if (password_verify($password, $admin['Password'])) {
-            $_SESSION['user_id'] = $admin['AdminID'];
-            $_SESSION['user_name'] = $admin['FullName'];
-            $_SESSION['role'] = 'admin';
+            if (password_verify($password, $admin['Password'])) {
+                $_SESSION['user_id'] = $admin['AdminID'];
+                $_SESSION['user_name'] = $admin['FullName'];
+                $_SESSION['role'] = 'admin';
 
-            header("Location: admin/admin-dashboard.php");
-            exit();
+                header("Location: admin/admin-dashboard.php");
+                exit();
+            }
         }
-    }
 
-    // Check Customer
-    $stmt = $conn->prepare(
-        "SELECT CustomerID, Fullname, Password FROM customer WHERE Email = ?"
-    );
-    $stmt->bind_param("s", $email);
-    $stmt->execute();
-    $customerResult = $stmt->get_result();
+        // Check Customer
+        $stmt = $conn->prepare(
+            "SELECT CustomerID, Fullname, Password FROM customer WHERE Email = ?"
+        );
+        $stmt->bind_param("s", $email);
+        $stmt->execute();
+        $customerResult = $stmt->get_result();
 
-    if ($customer = $customerResult->fetch_assoc()) {
+        if ($customer = $customerResult->fetch_assoc()) {
 
-        if (password_verify($password, $customer['Password'])) {
+            if (password_verify($password, $customer['Password'])) {
 
-            session_regenerate_id(true);
+                session_regenerate_id(true);
 
-            $_SESSION['user_id'] = $customer['CustomerID'];
-            $_SESSION['user_name'] = $customer['Fullname'];
-            $_SESSION['role'] = 'customer';
+                $_SESSION['user_id'] = $customer['CustomerID'];
+                $_SESSION['user_name'] = $customer['Fullname'];
+                $_SESSION['role'] = 'customer';
 
-            header("Location: customer/customer-dashboard.php");
-            exit();
+                header("Location: customer/customer-dashboard.php");
+                exit();
+            }
         }
-    }
 
-    $error = "Invalid email or password.";
+        $error = "Invalid email or password.";
     }
 }
 ?>
@@ -412,7 +412,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
             <p class="auth-switch">
                 New to AquaTrack?
-                <a href="register.php">Create an account</a>
+                <a href="/Aquatrack/register.php">Create an account</a>
             </p>
 
         </section>

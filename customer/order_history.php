@@ -1,107 +1,187 @@
+<?php
+session_start();
+
+require_once '../db_connect.php';
+
+// Check customer login
+if (
+    !isset($_SESSION['user_id']) ||
+    !isset($_SESSION['role']) ||
+    $_SESSION['role'] !== 'customer'
+) {
+    header("Location: ../login.php");
+    exit();
+}
+
+$customerID = $_SESSION['user_id'];
+$customerName = $_SESSION['user_name'] ?? 'Customer';
+
+$initials = strtoupper(substr($customerName, 0, 2));
+
+// Retrieve customer order history
+$sql = "
+    SELECT
+        o.OrderID,
+        o.OrderDate,
+        o.TotalAmount,
+        o.OrderStatus,
+        o.DeliveryMethod,
+        o.DeliveryCharge,
+        COALESCE(SUM(od.Quantity), 0) AS TotalCartons,
+        GROUP_CONCAT(
+            DISTINCT CONCAT(p.BottleSize, 'ml x ', od.Quantity)
+            SEPARATOR ', '
+        ) AS ProductDetails
+    FROM `order` o
+    LEFT JOIN order_details od ON o.OrderID = od.OrderID
+    LEFT JOIN product p ON od.ProductID = p.ProductID
+    WHERE o.CustomerID = ?
+    GROUP BY
+        o.OrderID,
+        o.OrderDate,
+        o.TotalAmount,
+        o.OrderStatus,
+        o.DeliveryMethod,
+        o.DeliveryCharge
+    ORDER BY o.OrderDate DESC
+";
+
+$stmt = $conn->prepare($sql);
+$stmt->bind_param("i", $customerID);
+$stmt->execute();
+
+$result = $stmt->get_result();
+$orders = [];
+
+while ($row = $result->fetch_assoc()) {
+    $orders[] = $row;
+}
+
+$stmt->close();
+
+// Convert order status into CSS class
+function statusClass($status)
+{
+    $status = strtolower(trim($status));
+
+    if (in_array($status, ['delivered', 'completed'])) {
+        return 'delivered';
+    }
+
+    if (in_array($status, ['in transit', 'out for delivery', 'shipped'])) {
+        return 'transit';
+    }
+
+    if (in_array($status, ['processing', 'pending'])) {
+        return 'processing';
+    }
+
+    if (in_array($status, ['cancelled', 'canceled'])) {
+        return 'cancelled';
+    }
+
+    return 'default';
+}
+
+// Escape output
+function e($value)
+{
+    return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+}
+?>
+
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AquaTrack - Order History</title>
-    <link rel="stylesheet" href="../css/style.css">
 
-    <style>
-        /* Profile Dropdown */
-        .profile-dropdown {
-            position: relative;
-        }
+    <title>Order History | AquaTrack</title>
 
-        .profile-dropdown .avatar {
-            cursor: pointer;
-            border: none;
-            font: inherit;
-        }
+    <link rel="stylesheet" href="../css/style.css?v=4">
 
-        .dropdown-menu {
-            display: none;
-            position: absolute;
-            top: 55px;
-            right: 0;
-            min-width: 160px;
-            background: white;
-            border-radius: 10px;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.12);
-            z-index: 1000;
-            overflow: hidden;
-        }
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
-        .dropdown-menu.show {
-            display: block;
-        }
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-        .dropdown-menu a {
-            display: block;
-            padding: 12px 16px;
-            color: #333;
-            text-decoration: none;
-            font-size: 14px;
-        }
-
-        .dropdown-menu a:hover {
-            background: #f1f7f8;
-        }
-
-        /* Sidebar Logout Position */
-        .sidebar {
-            display: flex;
-            flex-direction: column;
-        }
-
-        .sidebar-bottom {
-            margin-top: auto;
-        }
-
-        .sidebar-bottom a {
-            display: block;
-            padding: 12px 10px;
-            color: inherit;
-            text-decoration: none;
-            font-size: 13px;
-            border-radius: 8px;
-        }
-
-        .sidebar-bottom a:hover {
-            background: #155477;
-        }
-    </style>
+    <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 
-<body>
+<body class="order-history-page">
 
-    <div class="dashboard">
+    <div class="dashboard-container">
 
         <!-- Sidebar -->
         <aside class="sidebar">
 
-            <div class="logo">
-                <div class="logo-icon">💧</div>
-                <h2>AQUATRACK</h2>
+            <div class="brand">
+                <div class="brand-icon">
+                    <i data-lucide="droplet"></i>
+                </div>
+
+                <div class="brand-text">
+                    <h2><span>AQUA</span>TRACK</h2>
+                    <p>SUPPLY & DELIVERY</p>
+                </div>
             </div>
 
-            <p class="sidebar-label">CUSTOMER</p>
+            <div class="sidebar-section">CUSTOMER PORTAL</div>
 
-            <nav>
-                <a href="customer-dashboard.html">▦ Dashboard</a>
-                <a href="#">⬡ Catalog</a>
-                <a href="#">＋ Place Order</a>
-                <a href="#">♧ Track Order</a>
-                <a href="order-history.html" class="active">◷ History</a>
-                <a href="#">▤ Support</a>
-                <a href="#">♙ Profile</a>
+            <nav class="sidebar-menu">
+
+                <a href="customer-dashboard.php" class="menu-item">
+                    <i data-lucide="layout-dashboard"></i>
+                    <span>Dashboard</span>
+                </a>
+
+                <a href="product_catalog.php" class="menu-item">
+                    <i data-lucide="package"></i>
+                    <span>Product Catalog</span>
+                </a>
+
+                <a href="place_order.php" class="menu-item">
+                    <i data-lucide="plus"></i>
+                    <span>Place Order</span>
+                </a>
+
+                <a href="track_order.php" class="menu-item">
+                    <i data-lucide="truck"></i>
+                    <span>Track Order</span>
+                </a>
+
+                <a href="order_history.php" class="menu-item active">
+                    <i data-lucide="clock"></i>
+                    <span>Order History</span>
+                    <i data-lucide="chevron-right" class="menu-arrow"></i>
+                </a>
+
+                <a href="customer_support.php" class="menu-item">
+                    <i data-lucide="message-square"></i>
+                    <span>Customer Support</span>
+                </a>
+
+                <a href="my_profile.php" class="menu-item">
+                    <i data-lucide="user-round"></i>
+                    <span>My Profile</span>
+                </a>
+
             </nav>
 
-            <!-- Logout at Bottom of Sidebar -->
             <div class="sidebar-bottom">
-                <a href="login.html" onclick="return confirmLogout()">
-                    ↪ &nbsp; Log Out
+
+                <div class="support-card">
+                    <i data-lucide="message-circle"></i>
+                    <strong>Need assistance?</strong>
+                    <p>Our support team is here.</p>
+                </div>
+
+                <a href="../logout.php" class="logout-link">
+                    <i data-lucide="log-out"></i>
+                    <span>Logout</span>
                 </a>
+
             </div>
 
         </aside>
@@ -113,130 +193,189 @@
             <!-- Top Navigation -->
             <header class="topbar">
 
-                <div class="search">⌕ &nbsp; Search</div>
+                <div class="top-search">
+                    <i data-lucide="search"></i>
+                    <input type="text" placeholder="Search pages...">
+                </div>
 
-                <div class="user-info">
-                    <span>♧</span>
+                <div class="topbar-right">
+
+                    <button class="notification-button" type="button">
+                        <i data-lucide="bell"></i>
+                    </button>
 
                     <div class="profile-dropdown">
 
-                        <button type="button" class="avatar"
-                            onclick="toggleDropdown()">NA</button>
+                        <button type="button" class="avatar" id="profileAvatar">
+                            <?= e($initials) ?>
+                        </button>
 
                         <div class="dropdown-menu" id="dropdownMenu">
-                            <a href="#">My Profile</a>
+                            <a href="profile.php">My Profile</a>
+
                         </div>
 
                     </div>
+
                 </div>
 
             </header>
 
 
-            <section class="content">
+            <!-- Page Content -->
+            <section class="page-content">
 
-                <div class="history-heading">
-                    <p class="eyebrow">YOUR ORDERS</p>
+                <div class="page-heading">
+                    <span class="eyebrow">YOUR ORDERS</span>
+
                     <h1>Order History</h1>
-                </div>
 
-
-                <!-- Search and Filter -->
-                <div class="history-filters">
-
-                    <input
-                        type="text"
-                        id="orderSearch"
-                        placeholder="⌕  Search Order ID">
-
-                    <select id="statusFilter">
-                        <option value="all">All statuses</option>
-                        <option value="Pending">Pending</option>
-                        <option value="Processing">Processing</option>
-                        <option value="In Transit">In Transit</option>
-                        <option value="Delivered">Delivered</option>
-                    </select>
-
-                    <select id="sortOrder">
-                        <option value="newest">Newest first</option>
-                        <option value="oldest">Oldest first</option>
-                    </select>
-
-                </div>
-
-
-                <!-- Order History Table -->
-                <div class="history-table-container">
-
-                    <table class="history-table">
-
-                        <thead>
-                            <tr>
-                                <th>ORDER ID</th>
-                                <th>DATE</th>
-                                <th>PRODUCT DETAILS</th>
-                                <th>TOTAL</th>
-                                <th>STATUS</th>
-                            </tr>
-                        </thead>
-
-                        <tbody id="orderTable">
-
-                            <tr>
-                                <td>AQT-240518</td>
-                                <td>18 May 2025</td>
-                                <td>500ml Water Carton</td>
-                                <td>RM 339.30</td>
-                                <td>
-                                    <span class="history-status transit">
-                                        In Transit
-                                    </span>
-                                </td>
-                            </tr>
-
-                            <tr>
-                                <td>AQT-240512</td>
-                                <td>12 May 2025</td>
-                                <td>500ml Water Carton</td>
-                                <td>RM 151.20</td>
-                                <td>
-                                    <span class="history-status delivered">
-                                        Delivered
-                                    </span>
-                                </td>
-                            </tr>
-
-                            <tr>
-                                <td>AQT-240507</td>
-                                <td>7 May 2025</td>
-                                <td>1500ml Water Carton</td>
-                                <td>RM 540.00</td>
-                                <td>
-                                    <span class="history-status processing">
-                                        Processing
-                                    </span>
-                                </td>
-                            </tr>
-
-                            <tr>
-                                <td>AQT-240501</td>
-                                <td>1 May 2025</td>
-                                <td>500ml Water Carton</td>
-                                <td>RM 340.20</td>
-                                <td>
-                                    <span class="history-status pending">
-                                        Pending
-                                    </span>
-                                </td>
-                            </tr>
-
-                        </tbody>
-
-                    </table>
-
-                    <p id="noOrders" class="no-orders" style="display:none;">
-                        No orders found.
+                    <p>
+                        Review every order, payment, and delivery detail in one place.
                     </p>
+                </div>
+
+
+                <!-- Order History Card -->
+                <div class="order-card">
+
+                    <!-- Search and Filters -->
+                    <div class="table-toolbar">
+
+                        <div class="order-search">
+                            <i data-lucide="search"></i>
+
+                            <input
+                                type="text"
+                                id="searchOrder"
+                                placeholder="Search by Order ID">
+                        </div>
+
+                        <div class="toolbar-right">
+
+                            <select id="statusFilter">
+                                <option value="all">All</option>
+                                <option value="processing">Processing</option>
+                                <option value="transit">In Transit</option>
+                                <option value="delivered">Delivered</option>
+                                <option value="cancelled">Cancelled</option>
+                            </select>
+
+                            <select id="sortOrder">
+                                <option value="newest">Newest first</option>
+                                <option value="oldest">Oldest first</option>
+                            </select>
+
+                        </div>
+
+                    </div>
+
+
+                    <!-- Order Table -->
+                    <div class="table-wrapper">
+
+                        <table class="order-table">
+
+                            <thead>
+                                <tr>
+                                    <th>ORDER ID</th>
+                                    <th>ORDER DATE</th>
+                                    <th>PRODUCT DETAILS</th>
+                                    <th>TOTAL CARTONS</th>
+                                    <th>TOTAL PRICE</th>
+                                    <th>STATUS</th>
+                                    <th>ACTION</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="orderTableBody">
+
+                                <?php if (count($orders) > 0): ?>
+
+                                    <?php foreach ($orders as $order): ?>
+
+                                        <?php
+                                        $status = $order['OrderStatus'] ?? 'Pending';
+                                        $class = statusClass($status);
+
+                                        $dateValue = strtotime($order['OrderDate']);
+
+                                        $displayDate = $dateValue
+                                            ? date('d M Y', $dateValue)
+                                            : $order['OrderDate'];
+                                        ?>
+
+                                        <tr
+                                            class="order-row"
+                                            data-order-id="<?= e($order['OrderID']) ?>"
+                                            data-status="<?= e($class) ?>"
+                                            data-date="<?= e($dateValue ?: 0) ?>">
+
+                                            <td class="order-id">
+                                                <?= e($order['OrderID']) ?>
+                                            </td>
+
+                                            <td><?= e($displayDate) ?></td>
+
+                                            <td class="product-details">
+                                                <?= e($order['ProductDetails'] ?? '-') ?>
+                                            </td>
+
+                                            <td><?= e($order['TotalCartons']) ?></td>
+
+                                            <td class="price">
+                                                RM<?= number_format((float)$order['TotalAmount'], 2) ?>
+                                            </td>
+
+                                            <td>
+                                                <span class="status-badge <?= e($class) ?>">
+                                                    <span class="status-dot"></span>
+                                                    <?= e($status) ?>
+                                                </span>
+                                            </td>
+
+                                            <td>
+                                                <button
+                                                    type="button"
+                                                    class="view-button"
+                                                    data-id="<?= e($order['OrderID']) ?>"
+                                                    data-date="<?= e($displayDate) ?>"
+                                                    data-products="<?= e($order['ProductDetails'] ?? '-') ?>"
+                                                    data-cartons="<?= e($order['TotalCartons']) ?>"
+                                                    data-price="<?= e(number_format((float)$order['TotalAmount'], 2)) ?>"
+                                                    data-status="<?= e($status) ?>"
+                                                    data-method="<?= e($order['DeliveryMethod'] ?? '-') ?>"
+                                                    data-charge="<?= e(number_format((float)$order['DeliveryCharge'], 2)) ?>">
+                                                    <i data-lucide="eye"></i>
+                                                    View
+                                                </button>
+                                            </td>
+
+                                        </tr>
+
+                                    <?php endforeach; ?>
+
+                                <?php else: ?>
+
+                                    <tr>
+                                        <td colspan="7" class="empty-message">
+                                            <i data-lucide="package-open"></i>
+                                            <strong>No orders found</strong>
+                                            <span>Your order history will appear here.</span>
+                                        </td>
+                                    </tr>
+
+                                <?php endif; ?>
+
+                            </tbody>
+
+                        </table>
+
+                        <div id="noResults" class="no-results" hidden>
+                            No matching orders found.
+                        </div>
+
+                    </div>
 
                 </div>
 
@@ -247,99 +386,81 @@
     </div>
 
 
+    <!-- Order Details Modal -->
+    <div class="modal-overlay" id="orderModal">
+
+        <div class="modal-box">
+
+            <div class="modal-header">
+
+                <div>
+                    <span class="eyebrow">ORDER DETAILS</span>
+                    <h2>Order Information</h2>
+                </div>
+
+                <button type="button" id="closeModal" class="close-modal">
+                    <i data-lucide="x"></i>
+                </button>
+
+            </div>
+
+            <div class="modal-body">
+
+                <div class="detail-item">
+                    <span>Order ID</span>
+                    <strong id="modalOrderID">-</strong>
+                </div>
+
+                <div class="detail-item">
+                    <span>Order Date</span>
+                    <strong id="modalDate">-</strong>
+                </div>
+
+                <div class="detail-item">
+                    <span>Product Details</span>
+                    <strong id="modalProducts">-</strong>
+                </div>
+
+                <div class="detail-item">
+                    <span>Total Cartons</span>
+                    <strong id="modalCartons">-</strong>
+                </div>
+
+                <div class="detail-item">
+                    <span>Delivery Method</span>
+                    <strong id="modalMethod">-</strong>
+                </div>
+
+                <div class="detail-item">
+                    <span>Delivery Charge</span>
+                    <strong id="modalCharge">-</strong>
+                </div>
+
+                <div class="detail-item">
+                    <span>Total Price</span>
+                    <strong id="modalPrice">-</strong>
+                </div>
+
+                <div class="detail-item">
+                    <span>Order Status</span>
+                    <strong id="modalStatus">-</strong>
+                </div>
+
+            </div>
+
+            <button type="button" id="modalDone" class="done-button">
+                Close
+            </button>
+
+        </div>
+
+    </div>
+
+
+    <script src="/Aquatrack/js/order_history.js"></script>
+
     <script>
-        // Profile Dropdown
-        function toggleDropdown() {
-            document.getElementById("dropdownMenu").classList.toggle("show");
-        }
-
-
-        // Logout Confirmation
-        function confirmLogout() {
-            return confirm("Are you sure you want to log out?");
-        }
-
-
-        // Close Dropdown When Clicking Outside
-        window.addEventListener("click", function(event) {
-
-            if (!event.target.closest(".profile-dropdown")) {
-                document.getElementById("dropdownMenu").classList.remove("show");
-            }
-
-        });
-
-
-        // Search, Filter and Sort
-        const searchInput = document.getElementById("orderSearch");
-        const statusFilter = document.getElementById("statusFilter");
-        const sortOrder = document.getElementById("sortOrder");
-        const orderTable = document.getElementById("orderTable");
-        const noOrders = document.getElementById("noOrders");
-
-
-        // Filter Orders
-        function filterOrders() {
-
-            const searchValue = searchInput.value.toLowerCase();
-            const selectedStatus = statusFilter.value;
-
-            const rows = Array.from(orderTable.querySelectorAll("tr"));
-
-            rows.forEach(row => {
-
-                const orderID = row.cells[0].textContent.toLowerCase();
-                const status = row.cells[4].textContent.trim();
-
-                const matchesSearch = orderID.includes(searchValue);
-
-                const matchesStatus =
-                    selectedStatus === "all" || status === selectedStatus;
-
-                row.style.display =
-                    matchesSearch && matchesStatus ? "" : "none";
-
-            });
-
-            const visibleRows = rows.filter(
-                row => row.style.display !== "none"
-            );
-
-            noOrders.style.display =
-                visibleRows.length === 0 ? "block" : "none";
-
-        }
-
-
-        // Sort Orders
-        function sortOrders() {
-
-            const rows = Array.from(orderTable.querySelectorAll("tr"));
-
-            rows.sort((a, b) => {
-
-                const dateA = new Date(a.cells[1].textContent);
-                const dateB = new Date(b.cells[1].textContent);
-
-                return sortOrder.value === "newest" ?
-                    dateB - dateA :
-                    dateA - dateB;
-
-            });
-
-            rows.forEach(row => orderTable.appendChild(row));
-
-            filterOrders();
-
-        }
-
-
-        // Event Listeners
-        searchInput.addEventListener("input", filterOrders);
-
-        statusFilter.addEventListener("change", filterOrders);
-
-        sortOrder.addEventListener("change", sortOrders);
+        lucide.createIcons();
     </script>
 
 </body>

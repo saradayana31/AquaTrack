@@ -111,95 +111,8 @@ function formatStatus($status)
 
     <title>AquaTrack - Customer Dashboard</title>
 
-    <link rel="stylesheet" href="../css/style.css">
-
-    <style>
-        /* Notification Bell */
-
-        .notification-bell {
-            width: 38px;
-            height: 38px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            border-radius: 50%;
-            transition: background 0.2s ease;
-        }
-
-        .notification-bell:hover {
-            background: #eef7fb;
-        }
-
-        .notification-bell svg {
-            display: block;
-        }
-
-        /* Profile Dropdown */
-
-        .profile-dropdown {
-            position: relative;
-        }
-
-        .profile-dropdown .avatar {
-            cursor: pointer;
-            border: none;
-            font: inherit;
-        }
-
-        .dropdown-menu {
-            display: none;
-            position: absolute;
-            top: 55px;
-            right: 0;
-            min-width: 160px;
-            background: white;
-            border-radius: 10px;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.12);
-            z-index: 1000;
-            overflow: hidden;
-        }
-
-        .dropdown-menu.show {
-            display: block;
-        }
-
-        .dropdown-menu a {
-            display: block;
-            padding: 12px 16px;
-            color: #333;
-            text-decoration: none;
-            font-size: 14px;
-        }
-
-        .dropdown-menu a:hover {
-            background: #f1f7f8;
-        }
-
-        /* Sidebar Logout Position */
-
-        .sidebar {
-            display: flex;
-            flex-direction: column;
-        }
-
-        .sidebar-bottom {
-            margin-top: auto;
-        }
-
-        .sidebar-bottom a {
-            display: block;
-            padding: 12px 10px;
-            color: inherit;
-            text-decoration: none;
-            font-size: 13px;
-            border-radius: 8px;
-        }
-
-        .sidebar-bottom a:hover {
-            background: #155477;
-        }
-    </style>
+    <link rel="stylesheet" href="../css/style.css?v=2">
+    <link rel="stylesheet" href="../css/customer-dashboard.css?v=1">
 
 </head>
 
@@ -213,6 +126,11 @@ function formatStatus($status)
 
             <div class="logo">
                 <div class="logo-icon">💧</div>
+
+                <div class="logo-text">
+                    <h2><span>AQUA</span>TRACK</h2>
+                    <p>SUPPLY & DELIVERY</p>
+                </div>
             </div>
 
             <p class="sidebar-label">CUSTOMER</p>
@@ -303,216 +221,191 @@ function formatStatus($status)
 
                     <div class="profile-dropdown">
 
-                        <button
-                            type="button"
-                            class="avatar"
-                            onclick="toggleDropdown()">
-
+                        <button type="button" class="avatar" onclick="toggleDropdown()">
                             <?= strtoupper(substr($customerName, 0, 2)); ?>
-
                         </button>
 
+                        <div class="profile-info">
+                            <strong><?= escapeOutput($customerName); ?></strong>
+                            <span>Customer</span>
+                        </div>
+
                         <div class="dropdown-menu" id="dropdownMenu">
-
-                            <a href="profile.php">
-                                My Profile
-                            </a>
-
+                            <a href="profile.php">My Profile</a>
                         </div>
 
                     </div>
 
                 </div>
-
-            </header>
-
-
-            <!-- Dashboard Content -->
-
-            <section class="content">
-
-                <!-- Welcome Section -->
-
-                <div class="welcome">
-
-                    <div>
-
-                        <p class="eyebrow">
-                            CUSTOMER DASHBOARD
-                        </p>
-
-                        <h1>
-                            Good morning,
-                            <?= escapeOutput($customerName); ?>
-                        </h1>
-
-                    </div>
-
-                    <a href="place_order.php" class="order-button">
-                        + Order Water
-                    </a>
-
-                </div>
-
-
-                <!-- Summary Cards -->
-
-                <div class="summary-cards">
-
-                    <div class="summary-card">
-
-                        <span>📦</span>
-
-                        <div>
-                            <p>Total Orders</p>
-                            <h2><?= $totalOrders; ?></h2>
-                        </div>
-
-                    </div>
-
-
-                    <div class="summary-card">
-
-                        <span>◷</span>
-
-                        <div>
-                            <p>Pending</p>
-                            <h2><?= $pendingOrders; ?></h2>
-                        </div>
-
-                    </div>
-
-
-                    <div class="summary-card">
-
-                        <span>🚚</span>
-
-                        <div>
-                            <p>In Transit</p>
-                            <h2><?= $inTransitOrders; ?></h2>
-                        </div>
-
-                    </div>
-
-
-                    <div class="summary-card">
-
-                        <span>✓</span>
-
-                        <div>
-                            <p>Delivered</p>
-                            <h2><?= $deliveredOrders; ?></h2>
-                        </div>
-
-                    </div>
-
-                </div>
-
-
-                <!-- Recent Orders and Quick Action -->
-
-                <div class="dashboard-bottom">
-
-                    <div class="recent-orders">
-
-                        <h3>Recent Orders</h3>
-
-                        <p class="description">
-                            Your latest carton deliveries
-                        </p>
-
-
-                        <?php if (!empty($recentOrders)): ?>
-
-                            <?php foreach ($recentOrders as $order): ?>
-
-                                <div class="order-row">
-
-                                    <strong>
-                                        <?= escapeOutput($order['OrderID']); ?>
-                                    </strong>
-
-                                    <span class="status <?= escapeOutput(formatStatus($order['OrderStatus'])); ?>">
-
-                                        <?= escapeOutput($order['OrderStatus']); ?>
-
-                                    </span>
-
-                                    <strong>
-                                        RM <?= number_format((float)$order['TotalAmount'], 2); ?>
-                                    </strong>
-
-                                </div>
-
-                            <?php endforeach; ?>
-
-                        <?php else: ?>
-
-                            <p class="description">
-                                You have no orders yet.
-                            </p>
-
-                        <?php endif; ?>
-
-
-                        <a href="order_history.php" class="history-link">
-                            View All Orders →
-                        </a>
-
-                    </div>
-
-
-                    <!-- Quick Action -->
-
-                    <div class="quick-action">
-
-                        <p>QUICK ACTION</p>
-
-                        <h2>
-                            Running low<br>
-                            on water?
-                        </h2>
-
-                        <a href="place_order.php" class="quick-button">
-                            Order now
-                        </a>
-
-                    </div>
-
-                </div>
-
-            </section>
-
-        </main>
 
     </div>
 
+    </div>
 
-    <!-- JavaScript for Profile Dropdown and Logout -->
+    </header>
 
-    <script>
-        function toggleDropdown() {
 
-            document.getElementById("dropdownMenu").classList.toggle("show");
+    <!-- Dashboard Content -->
 
-        }
+    <section class="content">
 
-        function confirmLogout() {
+        <!-- Welcome Section -->
 
-            return confirm("Are you sure you want to log out?");
+        <div class="welcome">
 
-        }
+            <div>
 
-        window.addEventListener("click", function(event) {
+                <p class="eyebrow">
+                    CUSTOMER DASHBOARD
+                </p>
 
-            if (!event.target.closest(".profile-dropdown")) {
+                <h1>
+                    Good morning,
+                    <?= escapeOutput($customerName); ?>
+                </h1>
 
-                document.getElementById("dropdownMenu").classList.remove("show");
+            </div>
 
-            }
+            <a href="place_order.php" class="order-button">
+                + Order Water
+            </a>
 
-        });
-    </script>
+        </div>
+
+
+        <!-- Summary Cards -->
+
+        <div class="summary-cards">
+
+            <div class="summary-card">
+
+                <span>📦</span>
+
+                <div>
+                    <p>Total Orders</p>
+                    <h2><?= $totalOrders; ?></h2>
+                </div>
+
+            </div>
+
+
+            <div class="summary-card">
+
+                <span>◷</span>
+
+                <div>
+                    <p>Pending</p>
+                    <h2><?= $pendingOrders; ?></h2>
+                </div>
+
+            </div>
+
+
+            <div class="summary-card">
+
+                <span>🚚</span>
+
+                <div>
+                    <p>In Transit</p>
+                    <h2><?= $inTransitOrders; ?></h2>
+                </div>
+
+            </div>
+
+
+            <div class="summary-card">
+
+                <span>✓</span>
+
+                <div>
+                    <p>Delivered</p>
+                    <h2><?= $deliveredOrders; ?></h2>
+                </div>
+
+            </div>
+
+        </div>
+
+
+        <!-- Recent Orders and Quick Action -->
+
+        <div class="dashboard-bottom">
+
+            <div class="recent-orders">
+
+                <h3>Recent Orders</h3>
+
+                <p class="description">
+                    Your latest carton deliveries
+                </p>
+
+
+                <?php if (!empty($recentOrders)): ?>
+
+                    <?php foreach ($recentOrders as $order): ?>
+
+                        <div class="order-row">
+
+                            <strong>
+                                <?= escapeOutput($order['OrderID']); ?>
+                            </strong>
+
+                            <span class="status <?= escapeOutput(formatStatus($order['OrderStatus'])); ?>">
+
+                                <?= escapeOutput($order['OrderStatus']); ?>
+
+                            </span>
+
+                            <strong>
+                                RM <?= number_format((float)$order['TotalAmount'], 2); ?>
+                            </strong>
+
+                        </div>
+
+                    <?php endforeach; ?>
+
+                <?php else: ?>
+
+                    <p class="description">
+                        You have no orders yet.
+                    </p>
+
+                <?php endif; ?>
+
+
+                <a href="order_history.php" class="history-link">
+                    View All Orders →
+                </a>
+
+            </div>
+
+
+            <!-- Quick Action -->
+
+            <div class="quick-action">
+
+                <p>QUICK ACTION</p>
+
+                <h2>
+                    Running low<br>
+                    on water?
+                </h2>
+
+                <a href="place_order.php" class="quick-button">
+                    Order now
+                </a>
+
+            </div>
+
+        </div>
+
+    </section>
+
+    </main>
+
+    </div>
+
+    <script src="../js/customer-dashboard.js"></script>
 
 </body>
 
