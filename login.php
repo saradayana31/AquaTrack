@@ -3,6 +3,7 @@ session_start();
 require_once 'db_connect.php';
 
 $error = "";
+$selectedRole = $_POST['login_role'] ?? 'customer';
 
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
@@ -10,8 +11,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     $password = $_POST['password'] ?? '';
 
     if ($email === "" || $password === "") {
-        $error = "Please enter both email  and password.";
-    } else {
+        $error = "Please enter both email and password.";
+    } elseif ($selectedRole === 'admin') {
 
         // Check Admin
         $stmt = $conn->prepare(
@@ -22,16 +23,19 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $adminResult = $stmt->get_result();
 
         if ($admin = $adminResult->fetch_assoc()) {
-
             if (password_verify($password, $admin['Password'])) {
+                session_regenerate_id(true);
                 $_SESSION['user_id'] = $admin['AdminID'];
                 $_SESSION['user_name'] = $admin['FullName'];
                 $_SESSION['role'] = 'admin';
 
-                header("Location: admin/admin-dashboard.php");
+                header("Location: admin/admin_dashboard.php");
                 exit();
             }
         }
+
+        $error = "Invalid admin email or password.";
+    } else {
 
         // Check Customer
         $stmt = $conn->prepare(
@@ -42,11 +46,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $customerResult = $stmt->get_result();
 
         if ($customer = $customerResult->fetch_assoc()) {
-
             if (password_verify($password, $customer['Password'])) {
-
                 session_regenerate_id(true);
-
                 $_SESSION['user_id'] = $customer['CustomerID'];
                 $_SESSION['user_name'] = $customer['Fullname'];
                 $_SESSION['role'] = 'customer';
@@ -56,7 +57,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             }
         }
 
-        $error = "Invalid email or password.";
+        $error = "Invalid customer email or password.";
     }
 }
 ?>
@@ -186,7 +187,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         }
 
         .auth-heading {
-            margin-bottom: 25px;
+            margin-bottom: 22px;
         }
 
         .auth-heading p {
@@ -207,6 +208,36 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         .auth-heading span {
             color: #8298aa;
             font-size: 12px;
+        }
+
+        /* ROLE TOGGLE */
+
+        .role-toggle {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            background: #eef4f8;
+            padding: 5px;
+            border-radius: 10px;
+            margin-bottom: 22px;
+        }
+
+        .role-btn {
+            border: none;
+            background: transparent;
+            color: #5b7488;
+            padding: 10px;
+            border-radius: 7px;
+            font-size: 12px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .role-btn.active {
+            background: #ffffff;
+            color: #092d4b;
+            box-shadow: 0 2px 6px rgba(9, 45, 75, 0.08);
         }
 
         /* FORM */
@@ -250,6 +281,14 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
         .auth-submit:hover {
             background: #076da8;
+        }
+
+        .auth-submit.admin-mode {
+            background: #092d4b;
+        }
+
+        .auth-submit.admin-mode:hover {
+            background: #061f35;
         }
 
         /* REGISTER LINK */
@@ -370,6 +409,15 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
             </div>
 
+            <div class="role-toggle">
+                <button type="button" class="role-btn <?php echo $selectedRole === 'customer' ? 'active' : ''; ?>" data-role="customer">
+                    Customer Login
+                </button>
+                <button type="button" class="role-btn <?php echo $selectedRole === 'admin' ? 'active' : ''; ?>" data-role="admin">
+                    Admin Login
+                </button>
+            </div>
+
             <?php if (isset($_GET['registered'])): ?>
 
                 <div class="auth-success">
@@ -387,13 +435,15 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             <?php endif; ?>
 
             <form class="auth-form" method="POST" action="">
+                <input type="hidden" name="login_role" id="loginRole" value="<?php echo htmlspecialchars($selectedRole); ?>">
 
                 <label>Email address</label>
 
                 <input
                     type="email"
                     name="email"
-                    placeholder="name@email.com"
+                    id="emailInput"
+                    placeholder="<?php echo $selectedRole === 'admin' ? 'admin@aquatrack.com' : 'name@email.com'; ?>"
                     required>
 
                 <label>Password</label>
@@ -404,20 +454,50 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                     placeholder="Enter your password"
                     required>
 
-                <button type="submit" class="auth-submit">
-                    Sign In Securely
+                <button type="submit" class="auth-submit <?php echo $selectedRole === 'admin' ? 'admin-mode' : ''; ?>" id="submitBtn">
+                    <?php echo $selectedRole === 'admin' ? 'Sign In as Admin' : 'Sign In Securely'; ?>
                 </button>
 
             </form>
 
-            <p class="auth-switch">
+            <p class="auth-switch" id="registerSwitch" style="<?php echo $selectedRole === 'admin' ? 'display:none;' : ''; ?>">
                 New to AquaTrack?
-                <a href="/Aquatrack/register.php">Create an account</a>
+                <a href="register.php">Create an account</a>
             </p>
 
         </section>
 
     </div>
+
+    <script>
+        const roleButtons = document.querySelectorAll('.role-btn');
+        const loginRoleInput = document.getElementById('loginRole');
+        const submitBtn = document.getElementById('submitBtn');
+        const registerSwitch = document.getElementById('registerSwitch');
+        const emailInput = document.getElementById('emailInput');
+
+        roleButtons.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const role = btn.dataset.role;
+                loginRoleInput.value = role;
+
+                roleButtons.forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+
+                if (role === 'admin') {
+                    submitBtn.textContent = 'Sign In as Admin';
+                    submitBtn.classList.add('admin-mode');
+                    registerSwitch.style.display = 'none';
+                    emailInput.placeholder = 'admin@aquatrack.com';
+                } else {
+                    submitBtn.textContent = 'Sign In Securely';
+                    submitBtn.classList.remove('admin-mode');
+                    registerSwitch.style.display = 'block';
+                    emailInput.placeholder = 'name@email.com';
+                }
+            });
+        });
+    </script>
 
     <script src="js/login-validation.js"></script>
 </body>
