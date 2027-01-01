@@ -21,13 +21,12 @@ function e($value)
     return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 }
 
-// Get searched Order ID
+// Search Order ID
 $searchOrderID = trim($_GET['order_id'] ?? '');
 
 $order = null;
 $errorMessage = '';
 
-// Retrieve customer's order and delivery information
 $sql = "
     SELECT
         o.OrderID,
@@ -43,12 +42,9 @@ $sql = "
             SEPARATOR ', '
         ) AS ProductDetails
     FROM `order` o
-    LEFT JOIN customer c
-        ON o.CustomerID = c.CustomerID
-    LEFT JOIN order_details od
-        ON o.OrderID = od.OrderID
-    LEFT JOIN product p
-        ON od.ProductID = p.ProductID
+    LEFT JOIN customer c ON o.CustomerID = c.CustomerID
+    LEFT JOIN order_details od ON o.OrderID = od.OrderID
+    LEFT JOIN product p ON od.ProductID = p.ProductID
     WHERE o.CustomerID = ?
     AND (
         ? = ''
@@ -69,13 +65,7 @@ $sql = "
 $stmt = $conn->prepare($sql);
 
 if ($stmt) {
-    $stmt->bind_param(
-        "iss",
-        $customerID,
-        $searchOrderID,
-        $searchOrderID
-    );
-
+    $stmt->bind_param("iss", $customerID, $searchOrderID, $searchOrderID);
     $stmt->execute();
     $result = $stmt->get_result();
 
@@ -126,28 +116,11 @@ if ($order) {
 }
 
 $steps = [
-    [
-        'title' => 'Pending',
-        'description' => 'Order received',
-        'icon' => 'check'
-    ],
-    [
-        'title' => 'Processing',
-        'description' => 'Order prepared',
-        'icon' => 'check'
-    ],
-    [
-        'title' => 'In Transit',
-        'description' => 'On the way',
-        'icon' => 'truck'
-    ],
-    [
-        'title' => 'Delivered',
-        'description' => 'Order delivered',
-        'icon' => 'check'
-    ]
+    ['title' => 'Pending', 'description' => 'Order received'],
+    ['title' => 'Processing', 'description' => 'Order prepared'],
+    ['title' => 'In Transit', 'description' => 'On the way'],
+    ['title' => 'Delivered', 'description' => 'Order delivered']
 ];
-
 ?>
 
 <!DOCTYPE html>
@@ -156,12 +129,9 @@ $steps = [
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>AquaTrack | Track Order</title>
 
     <style>
-        /* GENERAL */
-
         * {
             margin: 0;
             padding: 0;
@@ -178,22 +148,19 @@ $steps = [
             text-decoration: none;
         }
 
-        /* MAIN LAYOUT */
-
         .dashboard {
             display: flex;
             min-height: 100vh;
         }
 
         /* SIDEBAR */
-
         .sidebar {
-            width: 205px;
-            min-width: 205px;
+            width: 285px;
+            min-width: 285px;
             min-height: 100vh;
             background: #073451;
             color: white;
-            padding: 22px 15px;
+            padding: 32px 23px;
             display: flex;
             flex-direction: column;
             flex-shrink: 0;
@@ -202,23 +169,23 @@ $steps = [
         .logo {
             display: flex;
             align-items: center;
-            gap: 10px;
-            margin-bottom: 40px;
+            gap: 14px;
+            margin-bottom: 58px;
         }
 
         .logo-icon {
-            width: 38px;
-            height: 38px;
+            width: 57px;
+            height: 57px;
             background: #078dcc;
-            border-radius: 11px;
+            border-radius: 15px;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 21px;
+            font-size: 30px;
         }
 
         .logo-text h2 {
-            font-size: 11px;
+            font-size: 16px;
             letter-spacing: 1px;
             color: white;
         }
@@ -228,33 +195,34 @@ $steps = [
         }
 
         .logo-text p {
-            font-size: 6px;
-            letter-spacing: 1.3px;
+            font-size: 9px;
+            letter-spacing: 1.5px;
             color: #b6d8e8;
-            margin-top: 4px;
+            margin-top: 6px;
         }
 
         .sidebar-label {
             color: #8bb9ce;
-            font-size: 8px;
-            letter-spacing: 1px;
-            margin: 0 0 13px 5px;
+            font-size: 11px;
+            letter-spacing: 1.5px;
+            margin: 0 0 22px 7px;
         }
 
         .sidebar nav {
             display: flex;
             flex-direction: column;
-            gap: 5px;
+            gap: 7px;
         }
 
         .sidebar nav a {
             color: #d0e2eb;
-            padding: 11px 10px;
-            border-radius: 7px;
-            font-size: 11px;
+            padding: 17px 15px;
+            border-radius: 10px;
+            font-size: 14px;
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 16px;
+            min-height: 58px;
         }
 
         .sidebar nav a:hover,
@@ -264,13 +232,13 @@ $steps = [
         }
 
         .sidebar nav a.active {
-            border-left: 3px solid #18b9eb;
+            border-left: 4px solid #18b9eb;
         }
 
         .nav-icon {
-            width: 15px;
+            width: 20px;
             text-align: center;
-            font-size: 14px;
+            font-size: 18px;
         }
 
         .sidebar-bottom {
@@ -279,58 +247,58 @@ $steps = [
 
         .support-card {
             background: #104765;
-            border-radius: 9px;
-            padding: 12px;
-            margin-bottom: 15px;
+            border-radius: 13px;
+            padding: 18px;
+            margin-bottom: 25px;
         }
 
         .support-icon {
-            font-size: 14px;
+            font-size: 19px;
             color: #91def5;
-            margin-bottom: 8px;
+            margin-bottom: 14px;
         }
 
         .support-card h4 {
-            font-size: 9px;
-            margin-bottom: 5px;
+            font-size: 13px;
+            margin-bottom: 7px;
+            color: white;
         }
 
         .support-card p {
-            font-size: 8px;
+            font-size: 11px;
             color: #b7d1df;
+            line-height: 1.5;
         }
 
         .support-card a {
             display: inline-block;
             color: #8dddf5;
-            font-size: 8px;
-            margin-top: 8px;
+            font-size: 11px;
+            margin-top: 12px;
         }
 
         .logout-link {
             display: block;
             color: #c8dce6;
-            font-size: 10px;
+            font-size: 13px;
             padding: 6px;
         }
 
         /* MAIN CONTENT */
-
         .main-content {
             flex: 1;
             min-width: 0;
         }
 
         /* TOPBAR */
-
         .topbar {
-            height: 60px;
+            height: 70px;
             background: white;
             border-bottom: 1px solid #e7eef2;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 0 25px;
+            padding: 0 30px;
         }
 
         .search {
@@ -341,17 +309,15 @@ $steps = [
         }
 
         .search span {
-            font-size: 17px;
+            font-size: 20px;
         }
 
         .search input {
             border: none;
             outline: none;
-            font-size: 10px;
+            font-size: 12px;
             width: 200px;
         }
-
-        /* PROFILE AND NOTIFICATION */
 
         .user-info {
             display: flex;
@@ -363,22 +329,28 @@ $steps = [
             display: flex;
             align-items: center;
             justify-content: center;
+            width: 36px;
+            height: 36px;
             border: none;
             background: transparent;
             color: #8299a7;
             cursor: pointer;
-            padding: 5px;
         }
 
         .notification-button:hover {
             color: #078dcc;
         }
 
+        .notification-button svg {
+            width: 21px;
+            height: 21px;
+        }
+
         .profile-dropdown {
             position: relative;
             display: flex;
             align-items: center;
-            gap: 9px;
+            gap: 10px;
         }
 
         .avatar {
@@ -416,7 +388,7 @@ $steps = [
             position: absolute;
             right: 0;
             top: calc(100% + 9px);
-            min-width: 140px;
+            min-width: 145px;
             background: white;
             border-radius: 8px;
             border: 1px solid #e8eff2;
@@ -433,7 +405,7 @@ $steps = [
             display: block;
             padding: 11px 13px;
             color: #34556a;
-            font-size: 10px;
+            font-size: 11px;
         }
 
         .dropdown-menu a:hover {
@@ -441,7 +413,6 @@ $steps = [
         }
 
         /* PAGE CONTENT */
-
         .content {
             padding: 30px;
             max-width: 1400px;
@@ -449,185 +420,182 @@ $steps = [
         }
 
         .page-heading {
-            margin-bottom: 20px;
+            margin-bottom: 22px;
         }
 
         .eyebrow {
             color: #2886aa;
-            font-size: 8px;
+            font-size: 10px;
             font-weight: bold;
             letter-spacing: 1.4px;
             margin-bottom: 8px;
         }
 
         .page-heading h1 {
-            font-size: 24px;
-            font-weight: 500;
-            color: #15384f;
+            font-size: 25px;
+            color: #173e56;
+            margin-bottom: 8px;
         }
 
         .page-heading p {
-            font-size: 10px;
-            color: #91a2ac;
-            margin-top: 7px;
+            color: #8299a7;
+            font-size: 12px;
+            line-height: 1.5;
         }
 
         /* SEARCH PANEL */
-
         .search-panel {
             background: white;
-            border: 1px solid #edf2f5;
             border-radius: 12px;
-            padding: 14px 15px;
-            display: grid;
-            grid-template-columns: 1fr 115px 110px;
-            gap: 10px;
+            padding: 18px;
+            display: flex;
             align-items: center;
-            margin-bottom: 16px;
-            box-shadow: 0 5px 18px rgba(26, 75, 99, 0.04);
+            gap: 12px;
+            margin-bottom: 22px;
+            box-shadow: 0 3px 14px rgba(28, 71, 96, .05);
         }
 
         .order-search {
+            flex: 1;
             display: flex;
             align-items: center;
-            gap: 9px;
-            color: #91a4af;
-            padding: 0 10px;
-            height: 38px;
-            border: 1px solid #e5ebef;
+            gap: 10px;
+            border: 1px solid #dce8ee;
             border-radius: 7px;
+            padding: 0 12px;
+            height: 42px;
+        }
+
+        .order-search span {
+            color: #91a4af;
+            font-size: 18px;
         }
 
         .order-search input {
+            flex: 1;
+            min-width: 0;
             border: none;
             outline: none;
-            width: 100%;
-            font-size: 10px;
-            color: #34546a;
+            font-size: 12px;
+            color: #35546a;
         }
 
         .status-filter {
-            height: 38px;
-            border: 1px solid #e5ebef;
+            height: 42px;
+            border: 1px solid #dce8ee;
             border-radius: 7px;
+            padding: 0 12px;
+            color: #587486;
+            font-size: 11px;
             background: white;
-            color: #526c7b;
-            padding: 0 9px;
-            font-size: 10px;
-            outline: none;
-            cursor: pointer;
         }
 
         .check-button {
-            height: 38px;
+            height: 42px;
+            padding: 0 18px;
+            background: #078dcc;
             border: none;
             border-radius: 7px;
-            background: #078dcc;
             color: white;
-            font-size: 10px;
+            font-size: 11px;
             font-weight: bold;
             cursor: pointer;
-            padding: 0 12px;
         }
 
         .check-button:hover {
-            background: #0578ad;
+            background: #056f9f;
         }
 
         /* TRACKING CARD */
-
         .tracking-card {
             background: white;
-            border: 1px solid #edf2f5;
             border-radius: 12px;
-            padding: 17px;
-            box-shadow: 0 5px 18px rgba(26, 75, 99, 0.05);
+            padding: 25px;
+            box-shadow: 0 3px 14px rgba(28, 71, 96, .05);
         }
 
         .tracking-header {
             display: flex;
-            align-items: flex-start;
             justify-content: space-between;
-            gap: 10px;
+            align-items: flex-start;
+            gap: 15px;
+            padding-bottom: 22px;
+            border-bottom: 1px solid #edf2f5;
         }
 
         .order-reference {
-            color: #2886aa;
-            font-size: 9px;
+            font-size: 10px;
+            color: #078dcc;
             font-weight: bold;
             letter-spacing: 1px;
-            margin-bottom: 7px;
+            margin-bottom: 8px;
         }
 
         .tracking-header h2 {
-            font-size: 16px;
-            font-weight: 500;
-            color: #17384e;
+            font-size: 18px;
+            color: #23485e;
+            margin-bottom: 8px;
         }
 
         .last-update {
-            color: #91a2ac;
-            font-size: 9px;
-            margin-top: 6px;
+            color: #91a4af;
+            font-size: 11px;
         }
 
         .status-badge {
-            display: inline-block;
-            padding: 5px 9px;
-            border-radius: 14px;
-            font-size: 8px;
+            padding: 7px 12px;
+            border-radius: 20px;
+            font-size: 10px;
             font-weight: bold;
             white-space: nowrap;
         }
 
         .status-badge.pending {
-            background: #fff5dc;
-            color: #b08b43;
+            background: #fff5df;
+            color: #b77b12;
         }
 
         .status-badge.processing {
-            background: #e8f4fa;
-            color: #397ea2;
+            background: #eaf4ff;
+            color: #3979b8;
         }
 
         .status-badge.transit {
-            background: #fff0df;
-            color: #c28b4b;
+            background: #e7f7fd;
+            color: #0787b9;
         }
 
         .status-badge.delivered {
-            background: #e5f7ef;
-            color: #389879;
+            background: #e7f8ef;
+            color: #258451;
         }
 
-        /* TRACKING TIMELINE */
-
+        /* DELIVERY TIMELINE */
         .timeline {
             position: relative;
             display: flex;
             justify-content: space-between;
-            margin: 30px 7% 25px;
+            margin: 35px 15px 30px;
         }
 
         .timeline::before {
             content: "";
             position: absolute;
-            height: 2px;
-            background: #e4eaed;
+            top: 15px;
             left: 0;
             right: 0;
-            top: 15px;
-            z-index: 0;
+            height: 3px;
+            background: #e5edf1;
         }
 
         .timeline-progress {
             position: absolute;
-            height: 2px;
-            background: #078dcc;
-            left: 0;
             top: 15px;
+            left: 0;
+            height: 3px;
+            background: #078dcc;
             z-index: 1;
-            transition: width 0.3s ease;
+            transition: width .3s ease;
         }
 
         .timeline-step {
@@ -641,190 +609,243 @@ $steps = [
         }
 
         .step-circle {
-            width: 30px;
-            height: 30px;
+            width: 32px;
+            height: 32px;
             border-radius: 50%;
-            background: white;
-            border: 2px solid #e2e9ed;
-            color: #b4c0c7;
+            background: #edf2f5;
+            color: #91a4af;
             display: flex;
-            justify-content: center;
             align-items: center;
+            justify-content: center;
             font-size: 12px;
-            margin-bottom: 8px;
+            margin-bottom: 10px;
+            border: 3px solid white;
         }
 
-        .timeline-step.completed .step-circle {
+        .timeline-step.completed .step-circle,
+        .timeline-step.current .step-circle {
             background: #078dcc;
-            border-color: #078dcc;
             color: white;
         }
 
-        .timeline-step.current .step-circle {
-            background: white;
-            border: 2px solid #078dcc;
-            color: #078dcc;
-            box-shadow: 0 0 0 4px #e3f5fb;
+        .timeline-step strong {
+            font-size: 11px;
+            color: #557184;
+            margin-bottom: 5px;
         }
 
-        .timeline-step strong {
-            font-size: 10px;
-            color: #34546a;
-            font-weight: 600;
+        .timeline-step.current strong {
+            color: #078dcc;
         }
 
         .timeline-step span {
-            font-size: 8px;
+            font-size: 9px;
             color: #9aaab3;
-            margin-top: 4px;
         }
 
         /* ORDER DETAILS */
-
         .order-details {
-            background: #f5f9fb;
-            border-radius: 9px;
-            padding: 13px;
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 12px;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+            padding-top: 20px;
+            border-top: 1px solid #edf2f5;
         }
 
         .detail-item {
             display: flex;
             align-items: flex-start;
-            gap: 8px;
+            gap: 11px;
+            padding: 13px;
+            background: #f8fbfd;
+            border-radius: 8px;
             min-width: 0;
         }
 
         .detail-icon {
+            width: 30px;
+            height: 30px;
+            min-width: 30px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #e8f6fc;
             color: #078dcc;
+            border-radius: 8px;
             font-size: 14px;
-            flex-shrink: 0;
         }
 
         .detail-item label {
             display: block;
-            color: #91a2ac;
-            font-size: 8px;
-            margin-bottom: 5px;
+            color: #91a4af;
+            font-size: 10px;
+            margin-bottom: 6px;
         }
 
         .detail-item strong {
             display: block;
-            color: #34546a;
-            font-size: 9px;
-            font-weight: 600;
+            color: #35546a;
+            font-size: 11px;
             line-height: 1.5;
             overflow-wrap: anywhere;
         }
 
-        /* EMPTY STATE */
-
+        /* EMPTY / ERROR MESSAGE */
         .message-card {
             background: white;
-            border: 1px solid #edf2f5;
             border-radius: 12px;
-            padding: 35px 10px;
+            padding: 45px 20px;
             text-align: center;
-            box-shadow: 0 5px 18px rgba(26, 75, 99, 0.05);
+            box-shadow: 0 3px 14px rgba(28, 71, 96, .05);
         }
 
         .message-card h2 {
-            color: #34546a;
-            font-size: 12px;
-            margin-bottom: 8px;
+            font-size: 17px;
+            color: #35546a;
+            margin-bottom: 9px;
         }
 
         .message-card p {
-            color: #91a2ac;
-            font-size: 9px;
+            font-size: 11px;
+            color: #91a4af;
+            margin-bottom: 18px;
         }
 
         .message-card a {
             display: inline-block;
-            margin-top: 15px;
-            color: #078dcc;
+            padding: 10px 16px;
+            background: #078dcc;
+            color: white;
+            border-radius: 7px;
             font-size: 11px;
-            font-weight: bold;
+        }
+
+        /* CHAT BUTTON */
+        .chat-button {
+            position: fixed;
+            right: 25px;
+            bottom: 22px;
+            width: 42px;
+            height: 42px;
+            border-radius: 12px;
+            background: #078dcc;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 13px rgba(7, 141, 204, .25);
+            z-index: 999;
+            transition: .2s;
+        }
+
+        .chat-button:hover {
+            background: #056f9f;
+            transform: translateY(-2px);
+        }
+
+        .chat-button svg {
+            width: 21px;
+            height: 21px;
         }
 
         /* RESPONSIVE */
-
-        @media (max-width: 850px) {
+        @media (max-width: 900px) {
             .sidebar {
-                width: 170px;
-                min-width: 170px;
+                width: 220px;
+                min-width: 220px;
             }
 
             .content {
-                padding: 22px 16px;
-            }
-
-            .order-details {
-                grid-template-columns: repeat(2, 1fr);
+                padding: 20px;
             }
 
             .search-panel {
-                grid-template-columns: 1fr 100px;
+                flex-wrap: wrap;
             }
 
             .order-search {
-                grid-column: 1 / -1;
+                flex-basis: 100%;
             }
         }
 
         @media (max-width: 600px) {
             .sidebar {
-                width: 62px;
-                min-width: 62px;
-                padding: 14px 6px;
+                width: 65px;
+                min-width: 65px;
+                padding: 15px 8px;
+            }
+
+            .logo {
+                justify-content: center;
             }
 
             .logo-text,
             .sidebar-label,
+            .sidebar nav a span:not(.nav-icon),
             .support-card,
-            .logout-link {
+            .logout-link span {
                 display: none;
             }
 
             .sidebar nav a {
-                font-size: 0;
                 justify-content: center;
+                padding: 12px 5px;
             }
 
-            .content {
-                padding: 18px 12px;
+            .topbar {
+                padding: 0 12px;
             }
 
-            .page-heading h1 {
-                font-size: 20px;
+            .search input {
+                width: 100px;
             }
 
             .profile-details {
                 display: none;
             }
 
-            .avatar {
-                width: 36px;
-                height: 36px;
+            .content {
+                padding: 15px;
             }
 
             .search-panel {
-                grid-template-columns: 1fr;
+                flex-direction: column;
+                align-items: stretch;
             }
 
             .order-search {
-                grid-column: auto;
+                flex-basis: auto;
+                width: 100%;
             }
 
-            .order-details {
-                grid-template-columns: 1fr;
+            .status-filter,
+            .check-button {
+                width: 100%;
+            }
+
+            .tracking-card {
+                padding: 17px;
+            }
+
+            .tracking-header {
+                flex-direction: column;
             }
 
             .timeline {
                 margin-left: 0;
                 margin-right: 0;
+            }
+
+            .timeline-step strong {
+                font-size: 8px;
+            }
+
+            .timeline-step span {
+                font-size: 7px;
+            }
+
+            .order-details {
+                grid-template-columns: 1fr;
             }
         }
     </style>
@@ -835,59 +856,54 @@ $steps = [
     <div class="dashboard">
 
         <!-- SIDEBAR -->
-
         <aside class="sidebar">
 
             <div class="logo">
-
                 <div class="logo-icon">💧</div>
 
                 <div class="logo-text">
                     <h2><span>AQUA</span>TRACK</h2>
-                    <p>SUPPLY &amp; DELIVERY</p>
+                    <p>SUPPLY & DELIVERY</p>
                 </div>
-
             </div>
 
             <p class="sidebar-label">CUSTOMER PORTAL</p>
 
             <nav>
-
                 <a href="customer-dashboard.php">
                     <span class="nav-icon">▦</span>
-                    Dashboard
+                    <span>Dashboard</span>
                 </a>
 
                 <a href="catalog.php">
                     <span class="nav-icon">▣</span>
-                    Product Catalog
+                    <span>Product Catalog</span>
                 </a>
 
                 <a href="place_order.php">
                     <span class="nav-icon">＋</span>
-                    Place Order
+                    <span>Place Order</span>
                 </a>
 
                 <a href="track_order.php" class="active">
                     <span class="nav-icon">⌖</span>
-                    Track Order
+                    <span>Track Order</span>
                 </a>
 
                 <a href="order_history.php">
                     <span class="nav-icon">◷</span>
-                    Order History
+                    <span>Order History</span>
                 </a>
 
                 <a href="support.php">
                     <span class="nav-icon">☏</span>
-                    Customer Support
+                    <span>Customer Support</span>
                 </a>
 
                 <a href="profile.php">
                     <span class="nav-icon">♙</span>
-                    My Profile
+                    <span>My Profile</span>
                 </a>
-
             </nav>
 
             <div class="sidebar-bottom">
@@ -899,10 +915,8 @@ $steps = [
                     <a href="support.php">Get help →</a>
                 </div>
 
-                <a href="../logout.php"
-                    class="logout-link"
-                    onclick="return confirm('Are you sure you want to log out?')">
-                    ↪ &nbsp; Logout
+                <a href="../logout.php" class="logout-link">
+                    ↪ Logout
                 </a>
 
             </div>
@@ -910,43 +924,41 @@ $steps = [
         </aside>
 
         <!-- MAIN CONTENT -->
-
         <main class="main-content">
 
             <!-- TOPBAR -->
-
             <header class="topbar">
 
                 <div class="search">
                     <span>⌕</span>
-                    <input type="search" placeholder="Search pages...">
+                    <input type="text" placeholder="Search...">
                 </div>
 
                 <div class="user-info">
 
-                    <button class="notification-button"
+                    <button
                         type="button"
+                        class="notification-button"
+                        title="Notifications"
                         aria-label="Notifications">
 
                         <svg viewBox="0 0 24 24"
-                            width="23"
-                            height="23"
                             fill="none"
                             stroke="currentColor"
-                            stroke-width="1.7"
+                            stroke-width="1.8"
                             stroke-linecap="round"
                             stroke-linejoin="round">
 
                             <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
                             <path d="M10 21h4"></path>
-
                         </svg>
 
                     </button>
 
                     <div class="profile-dropdown">
 
-                        <button type="button"
+                        <button
+                            type="button"
                             class="avatar"
                             id="profileAvatar">
 
@@ -961,6 +973,7 @@ $steps = [
 
                         <div class="dropdown-menu" id="dropdownMenu">
                             <a href="profile.php">My Profile</a>
+                            <a href="order_history.php">Order History</a>
                             <a href="../logout.php">Logout</a>
                         </div>
 
@@ -971,11 +984,9 @@ $steps = [
             </header>
 
             <!-- PAGE CONTENT -->
-
             <div class="content">
 
                 <div class="page-heading">
-
                     <p class="eyebrow">DELIVERY STATUS UPDATES</p>
 
                     <h1>Track your order</h1>
@@ -983,33 +994,27 @@ $steps = [
                     <p>
                         Check the latest fulfilment status reported for your water delivery.
                     </p>
-
                 </div>
 
                 <!-- SEARCH ORDER -->
-
                 <form method="GET" action="track_order.php" class="search-panel">
 
                     <div class="order-search">
-
                         <span>⌕</span>
 
                         <input
                             type="text"
                             name="order_id"
-                            placeholder="Search by Order ID, e.g. AQT-2025..."
+                            placeholder="Search by Order ID"
                             value="<?= e($searchOrderID) ?>">
-
                     </div>
 
                     <select name="status" class="status-filter">
-
                         <option value="all">All</option>
                         <option value="pending">Pending</option>
                         <option value="processing">Processing</option>
                         <option value="transit">In Transit</option>
                         <option value="delivered">Delivered</option>
-
                     </select>
 
                     <button type="submit" class="check-button">
@@ -1019,7 +1024,6 @@ $steps = [
                 </form>
 
                 <!-- TRACKING RESULT -->
-
                 <?php if ($order): ?>
 
                     <section class="tracking-card">
@@ -1027,7 +1031,6 @@ $steps = [
                         <div class="tracking-header">
 
                             <div>
-
                                 <p class="order-reference">
                                     ORDER <?= e($order['OrderID']) ?>
                                 </p>
@@ -1050,7 +1053,6 @@ $steps = [
                                     Order date:
                                     <?= e(date('d M Y', strtotime($order['OrderDate']))) ?>
                                 </p>
-
                             </div>
 
                             <span class="status-badge <?= e($statusClass) ?>">
@@ -1060,7 +1062,6 @@ $steps = [
                         </div>
 
                         <!-- DELIVERY TIMELINE -->
-
                         <?php if ($currentStep >= 0): ?>
 
                             <div class="timeline">
@@ -1069,7 +1070,8 @@ $steps = [
                                 $progressWidth = ($currentStep / 3) * 100;
                                 ?>
 
-                                <div class="timeline-progress"
+                                <div
+                                    class="timeline-progress"
                                     style="width: <?= $progressWidth ?>%;">
                                 </div>
 
@@ -1102,7 +1104,6 @@ $steps = [
                                         </div>
 
                                         <strong><?= e($step['title']) ?></strong>
-
                                         <span><?= e($step['description']) ?></span>
 
                                     </div>
@@ -1114,62 +1115,58 @@ $steps = [
                         <?php endif; ?>
 
                         <!-- ORDER INFORMATION -->
-
                         <div class="order-details">
 
                             <div class="detail-item">
-
                                 <span class="detail-icon">⌖</span>
 
                                 <div>
                                     <label>Delivery Address</label>
+
                                     <strong>
                                         <?= e($order['DeliveryAddress'] ?: 'Address not available') ?>
                                     </strong>
                                 </div>
-
                             </div>
 
                             <div class="detail-item">
-
                                 <span class="detail-icon">◷</span>
 
                                 <div>
                                     <label>Order Date</label>
+
                                     <strong>
                                         <?= e(date('d M Y', strtotime($order['OrderDate']))) ?>
                                     </strong>
                                 </div>
-
                             </div>
 
                             <div class="detail-item">
-
                                 <span class="detail-icon">⬡</span>
 
                                 <div>
                                     <label>Order Details</label>
+
                                     <strong>
                                         <?= e($order['ProductDetails'] ?: '-') ?>
                                     </strong>
+
                                     <strong>
                                         <?= (int)$order['TotalCartons'] ?> cartons
                                     </strong>
                                 </div>
-
                             </div>
 
                             <div class="detail-item">
-
                                 <span class="detail-icon">▣</span>
 
                                 <div>
                                     <label>Total Amount</label>
+
                                     <strong>
                                         RM <?= number_format((float)$order['TotalAmount'], 2) ?>
                                     </strong>
                                 </div>
-
                             </div>
 
                         </div>
@@ -1208,30 +1205,43 @@ $steps = [
 
     </div>
 
-    <!-- JAVASCRIPT -->
+    <!-- CHAT BUTTON -->
+    <a href="support.php"
+        class="chat-button"
+        title="Customer Support"
+        aria-label="Customer Support">
+
+        <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round">
+
+            <path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z" />
+
+        </svg>
+
+    </a>
 
     <script>
         document.addEventListener("DOMContentLoaded", function() {
 
-            // Profile dropdown
             const avatar = document.getElementById("profileAvatar");
             const dropdown = document.getElementById("dropdownMenu");
 
             if (avatar && dropdown) {
 
                 avatar.addEventListener("click", function(event) {
-
                     event.stopPropagation();
                     dropdown.classList.toggle("show");
-
                 });
 
                 document.addEventListener("click", function(event) {
-
                     if (!event.target.closest(".profile-dropdown")) {
                         dropdown.classList.remove("show");
                     }
-
                 });
 
             }

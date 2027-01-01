@@ -12,7 +12,7 @@ if (
     exit();
 }
 
-$customerID = $_SESSION['user_id'];
+$customerID = (int) $_SESSION['user_id'];
 $customerName = $_SESSION['user_name'] ?? 'Customer';
 
 function escapeOutput($value)
@@ -112,7 +112,7 @@ function displayDate($date)
     return $date ? date('d M Y', strtotime($date)) : '-';
 }
 
-$initials = strtoupper(substr($customerName, 0, 2));
+$initials = strtoupper(substr(trim($customerName), 0, 2));
 ?>
 
 <!DOCTYPE html>
@@ -155,6 +155,7 @@ $initials = strtoupper(substr($customerName, 0, 2));
 
         .sidebar {
             width: 205px;
+            min-width: 205px;
             min-height: 100vh;
             background: #073451;
             color: white;
@@ -186,6 +187,10 @@ $initials = strtoupper(substr($customerName, 0, 2));
             font-size: 11px;
             letter-spacing: 1px;
             color: white;
+        }
+
+        .logo-text h2 span {
+            color: #38bdf0;
         }
 
         .logo-text p {
@@ -321,6 +326,8 @@ $initials = strtoupper(substr($customerName, 0, 2));
         }
 
         .notification-button {
+            width: 34px;
+            height: 34px;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -328,11 +335,18 @@ $initials = strtoupper(substr($customerName, 0, 2));
             background: transparent;
             color: #8299a7;
             cursor: pointer;
-            padding: 5px;
+            border-radius: 50%;
+            transition: .2s;
         }
 
         .notification-button:hover {
+            background: #edf7fb;
             color: #078dcc;
+        }
+
+        .notification-button svg {
+            width: 21px;
+            height: 21px;
         }
 
         .profile-dropdown {
@@ -446,6 +460,10 @@ $initials = strtoupper(substr($customerName, 0, 2));
             padding: 11px 15px;
             font-size: 10px;
             font-weight: bold;
+        }
+
+        .order-button:hover {
+            background: #056e9f;
         }
 
         /* SUMMARY CARDS */
@@ -805,22 +823,32 @@ $initials = strtoupper(substr($customerName, 0, 2));
             padding: 10px 0;
         }
 
-        /* FLOATING SUPPORT */
+        /* FLOATING CHAT BUTTON */
 
         .floating-support {
             position: fixed;
-            right: 20px;
-            bottom: 18px;
-            width: 38px;
-            height: 38px;
-            border-radius: 50%;
+            right: 22px;
+            bottom: 20px;
+            width: 42px;
+            height: 42px;
+            border-radius: 12px;
             display: flex;
             align-items: center;
             justify-content: center;
             background: #078dcc;
             color: white;
-            box-shadow: 0 5px 15px rgba(7, 141, 204, .3);
-            font-size: 15px;
+            box-shadow: 0 5px 15px rgba(7, 141, 204, .25);
+            z-index: 10;
+            transition: .2s;
+        }
+
+        .floating-support:hover {
+            background: #056e9f;
+        }
+
+        .floating-support svg {
+            width: 21px;
+            height: 21px;
         }
 
         /* RESPONSIVE */
@@ -829,6 +857,7 @@ $initials = strtoupper(substr($customerName, 0, 2));
 
             .sidebar {
                 width: 170px;
+                min-width: 170px;
             }
 
             .content {
@@ -848,6 +877,7 @@ $initials = strtoupper(substr($customerName, 0, 2));
 
             .sidebar {
                 width: 62px;
+                min-width: 62px;
                 padding: 14px 6px;
             }
 
@@ -892,6 +922,11 @@ $initials = strtoupper(substr($customerName, 0, 2));
                 width: 36px;
                 height: 36px;
             }
+
+            .search input {
+                width: 120px;
+            }
+
         }
     </style>
 
@@ -910,7 +945,7 @@ $initials = strtoupper(substr($customerName, 0, 2));
                 <div class="logo-icon">💧</div>
 
                 <div class="logo-text">
-                    <h2>AQUATRACK</h2>
+                    <h2><span>AQUA</span>TRACK</h2>
                     <p>SUPPLY &amp; DELIVERY</p>
                 </div>
 
@@ -991,15 +1026,14 @@ $initials = strtoupper(substr($customerName, 0, 2));
 
                 <div class="user-info">
 
-                    <!-- Notification Bell -->
+                    <!-- NOTIFICATION BELL -->
 
                     <button class="notification-button"
                         type="button"
-                        aria-label="Notifications">
+                        aria-label="Notifications"
+                        title="Notifications">
 
                         <svg viewBox="0 0 24 24"
-                            width="23"
-                            height="23"
                             fill="none"
                             stroke="currentColor"
                             stroke-width="1.7"
@@ -1014,13 +1048,14 @@ $initials = strtoupper(substr($customerName, 0, 2));
 
                     </button>
 
-                    <!-- Customer Profile -->
+                    <!-- CUSTOMER PROFILE -->
 
                     <div class="profile-dropdown">
 
                         <button type="button"
                             class="avatar"
-                            id="profileAvatar">
+                            id="profileAvatar"
+                            aria-label="Open profile menu">
 
                             <?= escapeOutput($initials) ?>
 
@@ -1315,6 +1350,33 @@ $initials = strtoupper(substr($customerName, 0, 2));
 
     </div>
 
+    <!-- FLOATING CHAT BUTTON -->
+
+    <a href="support.php"
+        class="floating-support"
+        title="Customer Support"
+        aria-label="Customer Support">
+
+        <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round">
+
+            <path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8
+            8.5 8.5 0 0 1-7.6 4.7
+            8.4 8.4 0 0 1-3.8-.9L3 21
+            l1.9-5.7a8.4 8.4 0 0 1-.9-3.8
+            A8.5 8.5 0 0 1 8.7 3.9
+            a8.4 8.4 0 0 1 3.8-.9h.5
+            a8.5 8.5 0 0 1 8 8v.5z" />
+
+        </svg>
+
+    </a>
+
     <!-- JAVASCRIPT -->
 
     <script>
@@ -1324,6 +1386,7 @@ $initials = strtoupper(substr($customerName, 0, 2));
             const dropdown = document.getElementById("dropdownMenu");
 
             // Profile dropdown
+
             if (avatar && dropdown) {
 
                 avatar.addEventListener("click", function(event) {
