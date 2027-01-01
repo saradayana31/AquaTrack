@@ -1,0 +1,187 @@
+/* Help Centre Header */
+.help-content {
+  padding: 28px 32px 56px;
+  max-width: 1180px;
+  width: 100%;
+}
+
+.help-eyebrow {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #0284c7;
+  margin: 0 0 6px;
+}
+
+.help-title {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 0 0 6px;
+  color: #0f172a;
+}
+
+.help-subtitle {
+  font-size: 13px;
+  color: #64748b;
+  margin: 0 0 24px;
+}
+
+/* Hero Banner: Chat with Aqua Assistant */
+.assistant-hero {
+  position: relative;
+  border-radius: 16px;
+  padding: 28px 30px;
+  background: linear-gradient(105deg, #0b3354 0%, #0d4b75 52%, #072842 100%);
+  color: #ffffff;
+  box-shadow: 0 14px 32px rgba(11, 51, 84, 0.16);
+  overflow: hidden;
+  margin-bottom: 20px;
+}
+
+.assistant-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 88% 30%, rgba(56, 189, 248, 0.18), transparent 55%);
+  pointer-events: none;
+}
+
+.assistant-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  display: grid;
+  place-items: center;
+  color: #e0f2fe;
+  font-size: 17px;
+  margin-bottom: 16px;
+}
+
+.assistant-title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  margin: 0 0 6px;
+  color: #ffffff;
+}
+
+.assistant-desc {
+  font-size: 13px;
+  color: rgba(226, 232, 240, 0.88);
+  margin: 0 0 20px;
+  max-width: 560px;
+}
+
+.btn-start-chat {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: none;
+  background: #ffffff;
+  color: #0b3354;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(2, 12, 27, 0.18);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.btn-start-chat:hover {
+  background: #f0f9ff;
+  transform: translateY(-1px);
+}
+
+/* 4 Topic Cards Grid */
+.topic-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.topic-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background: #ffffff;
+  border: 1px solid #e5e9f0;
+  border-radius: 14px;
+  padding: 20px 18px;
+  text-decoration: none;
+  color: inherit;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.topic-card:hover {
+  border-color: #bae6fd;
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px rgba(2, 132, 199, 0.09);
+}
+
+.topic-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: #0284c7;
+  font-size: 15px;
+  margin-bottom: 14px;
+}
+
+.topic-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 6px;
+}
+
+.topic-desc {
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: #64748b;
+  margin: 0 0 14px;
+}
+
+.topic-link {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #0284c7;
+}
+
+.topic-card:hover .topic-link {
+  text-decoration: underline;
+}
+
+/* Responsive */
+@media (max-width: 1100px) {
+  .topic-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .help-content {
+    padding: 20px 16px 84px;
+  }
+
+  .assistant-hero {
+    padding: 22px 20px;
+  }
+
+  .topic-grid {
+    grid-template-columns: 1fr;
+  }
+}
