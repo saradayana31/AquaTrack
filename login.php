@@ -465,6 +465,11 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                 <a href="register.php">Create an account</a>
             </p>
 
+            <p class="auth-switch" id="adminRegisterSwitch" style="<?php echo $selectedRole === 'admin' ? '' : 'display:none;'; ?>">
+                Need admin access?
+                <a href="create_admin.php">Register new admin account here</a>
+            </p>
+
         </section>
 
     </div>
@@ -474,6 +479,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         const loginRoleInput = document.getElementById('loginRole');
         const submitBtn = document.getElementById('submitBtn');
         const registerSwitch = document.getElementById('registerSwitch');
+        const adminRegisterSwitch = document.getElementById('adminRegisterSwitch');
         const emailInput = document.getElementById('emailInput');
 
         roleButtons.forEach(btn => {
@@ -488,11 +494,13 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                     submitBtn.textContent = 'Sign In as Admin';
                     submitBtn.classList.add('admin-mode');
                     registerSwitch.style.display = 'none';
+                    adminRegisterSwitch.style.display = 'block';
                     emailInput.placeholder = 'admin@aquatrack.com';
                 } else {
                     submitBtn.textContent = 'Sign In Securely';
                     submitBtn.classList.remove('admin-mode');
                     registerSwitch.style.display = 'block';
+                    adminRegisterSwitch.style.display = 'none';
                     emailInput.placeholder = 'name@email.com';
                 }
             });

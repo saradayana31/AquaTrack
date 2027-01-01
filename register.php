@@ -21,7 +21,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $error = "Passwords must contain at least one number.";
     } elseif (!preg_match('/[!@#$%^&*]/', $password)) {
         $error = "Passwords must contain at least one special character.";
-    } elseif (!preg_match('/\s/', $password)) {
+    } elseif (preg_match('/\s/', $password)) {
         $error = "Passwords cannot contain spaces.";
     } elseif ($password !== $confirmPassword) {
         $error = "Passwords do not match.";
