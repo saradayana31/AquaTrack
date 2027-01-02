@@ -155,12 +155,12 @@ $steps = [
 
         /* SIDEBAR */
         .sidebar {
-            width: 285px;
-            min-width: 285px;
+            width: 205px;
+            min-width: 205px;
             min-height: 100vh;
             background: #073451;
             color: white;
-            padding: 32px 23px;
+            padding: 22px 15px;
             display: flex;
             flex-direction: column;
             flex-shrink: 0;
@@ -169,23 +169,23 @@ $steps = [
         .logo {
             display: flex;
             align-items: center;
-            gap: 14px;
-            margin-bottom: 58px;
+            gap: 10px;
+            margin-bottom: 40px;
         }
 
         .logo-icon {
-            width: 57px;
-            height: 57px;
+            width: 38px;
+            height: 38px;
             background: #078dcc;
-            border-radius: 15px;
+            border-radius: 11px;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 30px;
+            font-size: 21px;
         }
 
         .logo-text h2 {
-            font-size: 16px;
+            font-size: 11px;
             letter-spacing: 1px;
             color: white;
         }
@@ -195,34 +195,33 @@ $steps = [
         }
 
         .logo-text p {
-            font-size: 9px;
-            letter-spacing: 1.5px;
+            font-size: 6px;
+            letter-spacing: 1.3px;
             color: #b6d8e8;
-            margin-top: 6px;
+            margin-top: 4px;
         }
 
         .sidebar-label {
             color: #8bb9ce;
-            font-size: 11px;
-            letter-spacing: 1.5px;
-            margin: 0 0 22px 7px;
+            font-size: 8px;
+            letter-spacing: 1px;
+            margin: 0 0 13px 5px;
         }
 
         .sidebar nav {
             display: flex;
             flex-direction: column;
-            gap: 7px;
+            gap: 5px;
         }
 
         .sidebar nav a {
             color: #d0e2eb;
-            padding: 17px 15px;
-            border-radius: 10px;
-            font-size: 14px;
+            padding: 11px 10px;
+            border-radius: 7px;
+            font-size: 11px;
             display: flex;
             align-items: center;
-            gap: 16px;
-            min-height: 58px;
+            gap: 10px;
         }
 
         .sidebar nav a:hover,
@@ -232,13 +231,13 @@ $steps = [
         }
 
         .sidebar nav a.active {
-            border-left: 4px solid #18b9eb;
+            border-left: 3px solid #18b9eb;
         }
 
         .nav-icon {
-            width: 20px;
+            width: 15px;
             text-align: center;
-            font-size: 18px;
+            font-size: 14px;
         }
 
         .sidebar-bottom {
@@ -247,40 +246,38 @@ $steps = [
 
         .support-card {
             background: #104765;
-            border-radius: 13px;
-            padding: 18px;
-            margin-bottom: 25px;
+            border-radius: 9px;
+            padding: 12px;
+            margin-bottom: 15px;
         }
 
         .support-icon {
-            font-size: 19px;
+            font-size: 14px;
             color: #91def5;
-            margin-bottom: 14px;
+            margin-bottom: 8px;
         }
 
         .support-card h4 {
-            font-size: 13px;
-            margin-bottom: 7px;
-            color: white;
+            font-size: 9px;
+            margin-bottom: 5px;
         }
 
         .support-card p {
-            font-size: 11px;
+            font-size: 8px;
             color: #b7d1df;
-            line-height: 1.5;
         }
 
         .support-card a {
             display: inline-block;
             color: #8dddf5;
-            font-size: 11px;
-            margin-top: 12px;
+            font-size: 8px;
+            margin-top: 8px;
         }
 
         .logout-link {
             display: block;
             color: #c8dce6;
-            font-size: 13px;
+            font-size: 10px;
             padding: 6px;
         }
 

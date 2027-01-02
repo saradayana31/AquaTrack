@@ -187,16 +187,6 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                             minlength="8"
                             maxlength="20"
                             required>
-
-                        <small class="password-hint">
-                            Password must contain:
-                            <br>- 8-20 characters
-                            <br>- At least one uppercase letter (A-Z)
-                            <br>- At least one lowercase letter (a-z)
-                            <br>- At least one number (0-9)
-                            <br>- At least one special character (!@#$%^&*)
-                            <br>- No spaces
-                        </small>
                     </div>
 
                     <div class="form-group">

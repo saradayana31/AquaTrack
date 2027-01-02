@@ -1,7 +1,7 @@
 <?php
 $host = "localhost";
 $user = "root";
-$pass = "Sara123!";
+$pass = "root123";
 $dbname = "aquatrack_db";
 
 $conn = new mysqli($host, $user, $pass, $dbname);

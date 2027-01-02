@@ -802,72 +802,79 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <div class="dashboard">
 
         <!-- SIDEBAR -->
-        <aside class="sidebar">
+       <aside class="sidebar">
 
             <div class="logo">
+
                 <div class="logo-icon">💧</div>
 
                 <div class="logo-text">
                     <h2><span>AQUA</span>TRACK</h2>
-                    <p>WATER DELIVERY SYSTEM</p>
+                    <p>SUPPLY &amp; DELIVERY</p>
                 </div>
+
             </div>
 
-            <p class="sidebar-label">MAIN MENU</p>
+            <p class="sidebar-label">CUSTOMER PORTAL</p>
 
             <nav>
+
                 <a href="customer-dashboard.php">
-                    <span class="nav-icon">⌂</span>
-                    <span>Dashboard</span>
+                    <span class="nav-icon">▦</span>
+                    Dashboard
                 </a>
 
                 <a href="catalog.php">
                     <span class="nav-icon">▣</span>
-                    <span>Product Catalog</span>
+                    Product Catalog
                 </a>
 
                 <a href="place_order.php" class="active">
                     <span class="nav-icon">＋</span>
-                    <span>Place Order</span>
-                </a>
-
-                <a href="order_history.php">
-                    <span class="nav-icon">▤</span>
-                    <span>Order History</span>
+                    Place Order
                 </a>
 
                 <a href="track_order.php">
                     <span class="nav-icon">⌖</span>
-                    <span>Track Order</span>
+                    Track Order
+                </a>
+
+                <a href="order_history.php">
+                    <span class="nav-icon">◷</span>
+                    Order History
                 </a>
 
                 <a href="support.php">
-                    <span class="nav-icon">◉</span>
-                    <span>Support</span>
+                    <span class="nav-icon">☏</span>
+                    Customer Support
                 </a>
 
                 <a href="profile.php">
                     <span class="nav-icon">♙</span>
-                    <span>My Profile</span>
+                    My Profile
                 </a>
+
             </nav>
 
             <div class="sidebar-bottom">
 
                 <div class="support-card">
-                    <div class="support-icon">✉</div>
-                    <h4>Need Help?</h4>
-                    <p>Our support team is ready to help you.</p>
-                    <a href="support.php">Contact Support →</a>
+                    <div class="support-icon">☏</div>
+                    <h4>Need assistance?</h4>
+                    <p>Our support team is here.</p>
+                    <a href="support.php">Get help →</a>
                 </div>
 
-                <a href="../logout.php" class="logout-link">
-                    ↪ Logout
+                <a href="../logout.php"
+                    class="logout-link"
+                    onclick="return confirm('Are you sure you want to log out?')">
+                    ↪ &nbsp; Logout
                 </a>
 
             </div>
 
         </aside>
+
 
         <!-- MAIN CONTENT -->
         <main class="main-content">
