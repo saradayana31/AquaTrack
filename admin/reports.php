@@ -1,8 +1,11 @@
+
 <?php
 session_start();
 require_once '../db_connect.php';
 
-/* ADMIN LOGIN CHECK */
+/* =====================================
+   ADMIN LOGIN CHECK
+===================================== */
 if (
     !isset($_SESSION['user_id']) ||
     !isset($_SESSION['role']) ||
@@ -12,331 +15,427 @@ if (
     exit();
 }
 
+$adminID = (int)$_SESSION['user_id'];
 $adminName = $_SESSION['user_name'] ?? 'AquaTrack Admin';
 
-function e($value)
-{
+function e($value) {
     return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 }
 
-function statusClass($status)
-{
-    $status = strtolower(trim((string)$status));
-    if ($status === 'pending') return 'pending';
-    if ($status === 'processing') return 'processing';
-    if (in_array($status, ['in transit', 'transit', 'out for delivery'], true)) return 'transit';
-    if ($status === 'delivered') return 'delivered';
-    return 'processing';
+/* =====================================
+   REPORT SETTINGS
+===================================== */
+$availableYears = [2023, 2024, 2025, 2026, 2027];
+$currentYear = (int)date('Y');
+
+if (!in_array($currentYear, $availableYears, true)) {
+    $availableYears[] = $currentYear;
+    sort($availableYears);
 }
 
-/*
- * REPORT DATA RULES
- * 2023-2026: use actual database records when available.
- *            If no actual records exist, use clearly labelled demo records.
- * 2027:      use actual database or imported CSV records only.
- *            No invented sales are added because 2027 is still in progress.
- */
+$selectedYear = isset($_GET['year'])
+    ? (int)$_GET['year']
+    : $currentYear;
 
-$allowedYears = [2023, 2024, 2025, 2026, 2027];
-$currentYear = 2027;
-$selectedYear = isset($_GET['year']) ? (int)$_GET['year'] : $currentYear;
-
-if (!in_array($selectedYear, $allowedYears, true)) {
+if (!in_array($selectedYear, $availableYears, true)) {
     $selectedYear = $currentYear;
 }
 
-$startDate = $selectedYear . '-01-01';
-$endDate = ($selectedYear + 1) . '-01-01';
+$successMessage = '';
+$errorMessage = '';
+$databaseError = false;
 
-$months = [
-    1 => 'Jan',
-    2 => 'Feb',
-    3 => 'Mar',
-    4 => 'Apr',
-    5 => 'May',
-    6 => 'Jun',
-    7 => 'Jul',
-    8 => 'Aug',
-    9 => 'Sep',
-    10 => 'Oct',
-    11 => 'Nov',
-    12 => 'Dec'
-];
-
-/* DEMONSTRATION MONTHLY SALES FOR COMPLETED YEARS ONLY */
+/* =====================================
+   DEMO DATA
+   Used only when selected year has no DB
+   records and no imported CSV records.
+===================================== */
 $demoMonthlySales = [
-    2023 => [850, 920, 780, 1100, 1250, 980, 1150, 1300, 1050, 1200, 950, 1400],
-    2024 => [1200, 1350, 1100, 1450, 1600, 1500, 1700, 1550, 1800, 1650, 1900, 2100],
-    2025 => [1600, 1750, 1900, 1800, 2100, 2200, 1950, 2300, 2400, 2150, 2500, 2800],
-    2026 => [2200, 2350, 2500, 2400, 2650, 2800, 2750, 2900, 3100, 2950, 3200, 3500]
+    2023 => [420, 560, 680, 590, 720, 850, 790, 920, 870, 980, 1050, 1180],
+    2024 => [650, 720, 810, 760, 890, 960, 920, 1100, 1050, 1190, 1280, 1390],
+    2025 => [850, 920, 1050, 980, 1150, 1280, 1190, 1390, 1320, 1480, 1590, 1720],
+    2026 => [980, 1120, 1250, 1190, 1380, 1490, 1420, 1650, 1580, 1790, 1920, 2100]
 ];
 
-$demoCustomers = [
-    'Ahmad Faiz',
-    'Siti Aisyah',
-    'Muhammad Amir',
-    'Nur Hidayah',
-    'Daniel Tan',
-    'Lim Wei Jian',
-    'Aiman Hakim',
-    'Farah Nadia',
-    'Raj Kumar',
-    'Siti Nur',
-    'Amirul Hakim',
-    'Nadia Syafiqah'
+$demoCustomerNames = [
+    'Aqua Fresh Enterprise',
+    'Water World Trading',
+    'Crystal Water Supplies',
+    'Blue Ocean Store',
+    'Fresh Drop Enterprise'
 ];
 
-$demoStatuses = [
-    'Delivered',
-    'Delivered',
-    'Processing',
-    'Delivered',
-    'Pending',
-    'Delivered',
-    'Processing',
-    'Delivered',
-    'Delivered',
-    'Pending',
-    'Delivered',
-    'Delivered'
-];
+$demoStatuses = ['Completed', 'Pending', 'In Transit', 'Completed', 'Completed'];
 
-/* GET ACTUAL DATABASE RECORDS FOR SELECTED YEAR */
-$dbRecords = [];
-$dbError = '';
 
-$stmt = $conn->prepare("
-    SELECT
-        o.OrderID,
-        o.OrderDate,
-        o.TotalAmount,
-        o.OrderStatus,
-        c.Fullname
-    FROM `order` o
-    LEFT JOIN customer c ON o.CustomerID = c.CustomerID
-    WHERE o.OrderDate >= ? AND o.OrderDate < ?
-    ORDER BY o.OrderDate DESC, o.OrderID DESC
-");
-
-if ($stmt) {
-    $stmt->bind_param("ss", $startDate, $endDate);
-    if ($stmt->execute()) {
-        $result = $stmt->get_result();
-        while ($row = $result->fetch_assoc()) {
-            $dbRecords[] = [
-                'OrderID' => $row['OrderID'],
-                'Fullname' => $row['Fullname'] ?? 'Customer',
-                'OrderDate' => $row['OrderDate'],
-                'TotalAmount' => (float)$row['TotalAmount'],
-                'OrderStatus' => $row['OrderStatus'] ?? 'Processing'
-            ];
-        }
+/* =====================================
+   HANDLE CSV IMPORT - SAVE TO MYSQL
+===================================== */
+if (
+    $_SERVER['REQUEST_METHOD'] === 'POST' &&
+    ($_POST['action'] ?? '') === 'import_csv'
+) {
+    if (
+        !isset($_FILES['report_file']) ||
+        $_FILES['report_file']['error'] !== UPLOAD_ERR_OK
+    ) {
+        $errorMessage = 'Please select a valid CSV file.';
+    } elseif (
+        strtolower(pathinfo(
+            $_FILES['report_file']['name'],
+            PATHINFO_EXTENSION
+        )) !== 'csv'
+    ) {
+        $errorMessage = 'Only CSV files are allowed.';
     } else {
-        $dbError = 'Unable to retrieve order records from the database.';
-    }
-    $stmt->close();
-} else {
-    $dbError = 'Unable to prepare the order report query. Check the database table and column names.';
-}
+        $handle = fopen($_FILES['report_file']['tmp_name'], 'r');
 
-/* IMPORT CSV */
-$importMessage = '';
-$importError = '';
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['import_csv'])) {
-    $postedYear = isset($_POST['year']) ? (int)$_POST['year'] : $selectedYear;
-    if (in_array($postedYear, $allowedYears, true)) {
-        $selectedYear = $postedYear;
-        $startDate = $selectedYear . '-01-01';
-        $endDate = ($selectedYear + 1) . '-01-01';
-    }
-
-    if (!isset($_FILES['csv_file']) || $_FILES['csv_file']['error'] !== UPLOAD_ERR_OK) {
-        $importError = 'Please select a valid CSV file.';
-    } else {
-        $extension = strtolower(pathinfo($_FILES['csv_file']['name'], PATHINFO_EXTENSION));
-
-        if ($extension !== 'csv') {
-            $importError = 'Only CSV files are allowed.';
+        if (!$handle) {
+            $errorMessage = 'Unable to read the CSV file.';
         } else {
-            $handle = fopen($_FILES['csv_file']['tmp_name'], 'r');
+            $header = fgetcsv($handle);
 
-            if ($handle === false) {
-                $importError = 'Unable to read the uploaded CSV file.';
+            if (!$header) {
+                $errorMessage = 'The CSV file is empty.';
             } else {
-                $header = fgetcsv($handle);
-                $importedRecords = [];
+                $header = array_map(function ($value) {
+                    return strtolower(trim(
+                        preg_replace('/^\xEF\xBB\xBF/', '', (string)$value)
+                    ));
+                }, $header);
 
-                if ($header) {
-                    /* Remove UTF-8 BOM from the first heading if present. */
-                    $header[0] = preg_replace('/^\xEF\xBB\xBF/', '', $header[0]);
+                $requiredHeaders = [
+                    'order id',
+                    'customer name',
+                    'order date',
+                    'total amount',
+                    'order status'
+                ];
 
-                    $header = array_map(function ($value) {
-                        return strtolower(trim($value));
-                    }, $header);
+                if (count(array_diff($requiredHeaders, $header)) > 0) {
+                    $errorMessage = 'Invalid CSV headings. Please use the required headings.';
+                } else {
+                    $columnIndexes = array_flip($header);
+                    $importedCount = 0;
+                    $duplicateCount = 0;
+                    $invalidRows = 0;
+                    $unknownCustomers = 0;
 
-                    $requiredColumns = [
-                        'order id',
-                        'customer name',
-                        'order date',
-                        'total amount',
-                        'order status'
-                    ];
+                    try {
+                        $conn->begin_transaction();
 
-                    $missingColumns = array_diff($requiredColumns, $header);
+                        $customerStmt = $conn->prepare("
+                            SELECT CustomerID
+                            FROM customer
+                            WHERE LOWER(TRIM(Fullname)) = LOWER(TRIM(?))
+                            LIMIT 1
+                        ");
 
-                    if (empty($missingColumns)) {
-                        $positions = array_flip($header);
+                        $duplicateStmt = $conn->prepare("
+                            SELECT OrderID
+                            FROM `order`
+                            WHERE OrderID = ?
+                            LIMIT 1
+                        ");
+
+                        $insertStmt = $conn->prepare("
+                            INSERT INTO `order`
+                                (OrderID, CustomerID, OrderDate, TotalAmount, OrderStatus)
+                            VALUES (?, ?, ?, ?, ?)
+                        ");
+
+                        if (!$customerStmt || !$duplicateStmt || !$insertStmt) {
+                            throw new Exception('Unable to prepare database queries.');
+                        }
 
                         while (($row = fgetcsv($handle)) !== false) {
-                            if (count($row) < count($header)) continue;
+                            $orderID = trim($row[$columnIndexes['order id']] ?? '');
+                            $customerName = trim($row[$columnIndexes['customer name']] ?? '');
+                            $orderDate = trim($row[$columnIndexes['order date']] ?? '');
+                            $amount = trim($row[$columnIndexes['total amount']] ?? '');
+                            $status = trim($row[$columnIndexes['order status']] ?? '');
 
-                            $orderID = trim($row[$positions['order id']]);
-                            $customer = trim($row[$positions['customer name']]);
-                            $date = trim($row[$positions['order date']]);
-                            $amountText = str_replace([',', 'RM', ' '], '', trim($row[$positions['total amount']]));
-                            $status = trim($row[$positions['order status']]);
-
-                            $dateTime = DateTime::createFromFormat('!Y-m-d', $date);
+                            $dateObject = DateTime::createFromFormat('!Y-m-d', $orderDate);
 
                             if (
                                 $orderID === '' ||
-                                $customer === '' ||
-                                !$dateTime ||
-                                $dateTime->format('Y-m-d') !== $date ||
-                                !is_numeric($amountText) ||
-                                (float)$amountText < 0
+                                !ctype_digit($orderID) ||
+                                $customerName === '' ||
+                                !$dateObject ||
+                                $dateObject->format('Y-m-d') !== $orderDate ||
+                                !is_numeric($amount) ||
+                                (float)$amount < 0 ||
+                                $status === ''
                             ) {
+                                $invalidRows++;
                                 continue;
                             }
 
-                            if ((int)$dateTime->format('Y') !== $selectedYear) continue;
+                            if ((int)$dateObject->format('Y') !== $selectedYear) {
+                                continue;
+                            }
 
-                            $importedRecords[] = [
-                                'OrderID' => $orderID,
-                                'Fullname' => $customer,
-                                'OrderDate' => $date,
-                                'TotalAmount' => (float)$amountText,
-                                'OrderStatus' => $status !== '' ? $status : 'Processing'
-                            ];
+                            // Find existing customer
+                            $customerStmt->bind_param('s', $customerName);
+                            $customerStmt->execute();
+                            $customerResult = $customerStmt->get_result();
+
+                            if ($customerResult->num_rows === 0) {
+                                $unknownCustomers++;
+                                continue;
+                            }
+
+                            $customerID = (int)$customerResult->fetch_assoc()['CustomerID'];
+
+                            // Prevent duplicate OrderID
+                            $numericOrderID = (int)$orderID;
+
+                            $duplicateStmt->bind_param('i', $numericOrderID);
+                            $duplicateStmt->execute();
+
+                            if ($duplicateStmt->get_result()->num_rows > 0) {
+                                $duplicateCount++;
+                                continue;
+                            }
+
+                            // Insert order into MySQL
+                            $totalAmount = (float)$amount;
+
+                            $insertStmt->bind_param(
+                                'iisds',
+                                $numericOrderID,
+                                $customerID,
+                                $orderDate,
+                                $totalAmount,
+                                $status
+                            );
+
+                            if ($insertStmt->execute()) {
+                                $importedCount++;
+                            } else {
+                                throw new Exception('Failed to insert an order record.');
+                            }
                         }
 
-                        if ($importedRecords) {
-                            $_SESSION['imported_report_records'][$selectedYear] = $importedRecords;
-                            $importMessage = count($importedRecords) .
-                                ' CSV records imported successfully for ' . $selectedYear .
-                                '. The imported records are displayed in this report.';
+                        $customerStmt->close();
+                        $duplicateStmt->close();
+                        $insertStmt->close();
+
+                        $conn->commit();
+
+                        if ($importedCount > 0) {
+                            $successMessage = $importedCount .
+                                ' order(s) successfully saved into MySQL for ' .
+                                $selectedYear . '.';
                         } else {
-                            $importError = 'No valid records were found for ' . $selectedYear .
-                                '. Check the date and required CSV columns.';
+                            $errorMessage = 'No new valid order records were imported.';
                         }
-                    } else {
-                        $importError = 'CSV columns do not match the required format.';
-                    }
-                } else {
-                    $importError = 'The CSV file is empty.';
-                }
 
-                fclose($handle);
+                        if ($duplicateCount > 0) {
+                            $successMessage .= ' ' . $duplicateCount . ' duplicate order(s) skipped.';
+                        }
+
+                        if ($unknownCustomers > 0) {
+                            $successMessage .= ' ' . $unknownCustomers . ' order(s) skipped because the customer was not found.';
+                        }
+
+                        if ($invalidRows > 0) {
+                            $successMessage .= ' ' . $invalidRows . ' invalid row(s) skipped.';
+                        }
+
+                    } catch (Throwable $exception) {
+                        $conn->rollback();
+                        $errorMessage = 'CSV import failed: ' . $exception->getMessage();
+                    }
+                }
             }
+
+            fclose($handle);
         }
     }
 }
 
-/* CHOOSE THE DATA SOURCE: IMPORTED CSV > DATABASE > DEMO FOR COMPLETED YEARS */
-$usingImportedRecords = false;
-$usingDemoRecords = false;
+
+/* =====================================
+   GET REPORT DATA FROM DATABASE
+===================================== */
 $records = [];
+$databaseRecords = [];
+$startDate = $selectedYear . '-01-01';
+$endDate = ($selectedYear + 1) . '-01-01';
 
-if (
-    isset($_SESSION['imported_report_records'][$selectedYear]) &&
-    is_array($_SESSION['imported_report_records'][$selectedYear])
-) {
-    $records = $_SESSION['imported_report_records'][$selectedYear];
-    $usingImportedRecords = true;
-} elseif (!empty($dbRecords)) {
-    $records = $dbRecords;
-} elseif ($selectedYear < $currentYear) {
-    $usingDemoRecords = true;
+try {
+    $stmt = $conn->prepare("
+        SELECT
+            o.OrderID,
+            o.OrderDate,
+            o.TotalAmount,
+            o.OrderStatus,
+            c.Fullname
+        FROM `order` o
+        LEFT JOIN customer c
+            ON o.CustomerID = c.CustomerID
+        WHERE o.OrderDate >= ?
+          AND o.OrderDate < ?
+        ORDER BY o.OrderDate DESC, o.OrderID DESC
+    ");
 
-    foreach ($demoMonthlySales[$selectedYear] as $index => $sales) {
-        $month = $index + 1;
+    if ($stmt) {
+        $stmt->bind_param('ss', $startDate, $endDate);
+        $stmt->execute();
+
+        $result = $stmt->get_result();
+
+        while ($row = $result->fetch_assoc()) {
+            $databaseRecords[] = $row;
+        }
+
+        $stmt->close();
+    } else {
+        $databaseError = true;
+    }
+} catch (Throwable $exception) {
+    $databaseError = true;
+}
+
+
+/* =====================================
+   SELECT REPORT DATA SOURCE
+===================================== */
+$records = [];
+$reportSource = 'database';
+
+if (!empty($databaseRecords)) {
+    $records = $databaseRecords;
+} elseif (isset($demoMonthlySales[$selectedYear])) {
+    $reportSource = 'demo';
+
+    foreach ($demoMonthlySales[$selectedYear] as $monthIndex => $amount) {
         $records[] = [
-            'OrderID' => 'DEMO-' . $selectedYear . '-' . str_pad((string)$month, 3, '0', STR_PAD_LEFT),
-            'Fullname' => $demoCustomers[$index],
-            'OrderDate' => sprintf('%04d-%02d-15', $selectedYear, $month),
-            'TotalAmount' => (float)$sales,
-            'OrderStatus' => $demoStatuses[$index]
+            'OrderID' => 'DEMO-' . $selectedYear . '-' . ($monthIndex + 1),
+            'Fullname' => $demoCustomerNames[$monthIndex % count($demoCustomerNames)],
+            'OrderDate' => sprintf(
+                '%04d-%02d-15',
+                $selectedYear,
+                $monthIndex + 1
+            ),
+            'TotalAmount' => $amount,
+            'OrderStatus' => $demoStatuses[$monthIndex % count($demoStatuses)]
         ];
     }
 }
 
-/* MONTHLY SALES ARE ALWAYS CALCULATED FROM THE DISPLAYED RECORDS */
-$monthlySales = array_fill(1, 12, 0.0);
+
+/* =====================================
+   CALCULATE MONTHLY SALES
+===================================== */
+$monthlySales = array_fill(1, 12, 0);
+$totalSales = 0;
+$totalOrders = count($records);
+$completedOrders = 0;
+$pendingOrdersReport = 0;
 
 foreach ($records as $record) {
-    $month = (int)date('n', strtotime($record['OrderDate']));
+    $amount = (float)($record['TotalAmount'] ?? 0);
+    $orderDate = $record['OrderDate'] ?? '';
+    $month = (int)date('n', strtotime($orderDate));
+    $status = strtolower(trim($record['OrderStatus'] ?? ''));
+
     if ($month >= 1 && $month <= 12) {
-        $monthlySales[$month] += (float)$record['TotalAmount'];
+        $monthlySales[$month] += $amount;
+    }
+
+    $totalSales += $amount;
+
+    if ($status === 'completed') {
+        $completedOrders++;
+    }
+
+    if ($status === 'pending') {
+        $pendingOrdersReport++;
     }
 }
 
-/* CURRENT YEAR: ONLY SHOW MONTHS UP TO THE CURRENT MONTH */
-$monthsToDisplay = ($selectedYear === $currentYear) ? (int)date('n') : 12;
-if ($selectedYear === $currentYear && $monthsToDisplay < 1) {
-    $monthsToDisplay = 1;
+$averageOrderValue = $totalOrders > 0
+    ? $totalSales / $totalOrders
+    : 0;
+
+$maxMonthlySales = max($monthlySales);
+if ($maxMonthlySales <= 0) {
+    $maxMonthlySales = 1;
 }
 
-/* SUMMARY CARDS */
-$totalSales = array_sum($monthlySales);
-$totalOrders = count($records);
+$monthNames = [
+    1 => 'Jan', 2 => 'Feb', 3 => 'Mar',
+    4 => 'Apr', 5 => 'May', 6 => 'Jun',
+    7 => 'Jul', 8 => 'Aug', 9 => 'Sep',
+    10 => 'Oct', 11 => 'Nov', 12 => 'Dec'
+];
 
-$customerNames = [];
-foreach ($records as $record) {
-    $customerNames[] = trim($record['Fullname'] ?? 'Customer');
-}
-$totalCustomers = count(array_unique($customerNames));
 
-$averageOrder = $totalOrders > 0 ? $totalSales / $totalOrders : 0;
-
-/* YEARLY COMPARISON: COMPLETED YEARS 2023-2026 */
+/* =====================================
+   YEARLY SALES COMPARISON - MYSQL
+===================================== */
 $yearlySales = [];
 
-foreach ([2023, 2024, 2025, 2026] as $year) {
-    $yearlySales[$year] = array_sum($demoMonthlySales[$year]);
-}
+foreach ($availableYears as $year) {
+    $yearlySales[$year] = 0;
 
-/* Replace demo annual totals with real database totals where available. */
-$yearResult = $conn->query("
-    SELECT YEAR(OrderDate) AS report_year, SUM(TotalAmount) AS total_sales
-    FROM `order`
-    WHERE OrderDate >= '2023-01-01' AND OrderDate < '2027-01-01'
-    GROUP BY YEAR(OrderDate)
-");
+    try {
+        $yearStart = $year . '-01-01';
+        $yearEnd = ($year + 1) . '-01-01';
 
-if ($yearResult) {
-    while ($row = $yearResult->fetch_assoc()) {
-        $year = (int)$row['report_year'];
-        if (isset($yearlySales[$year])) {
-            $yearlySales[$year] = (float)$row['total_sales'];
+        $yearStmt = $conn->prepare("
+            SELECT COALESCE(SUM(TotalAmount), 0) AS yearly_total
+            FROM `order`
+            WHERE OrderDate >= ?
+              AND OrderDate < ?
+        ");
+
+        if ($yearStmt) {
+            $yearStmt->bind_param('ss', $yearStart, $yearEnd);
+            $yearStmt->execute();
+
+            $yearResult = $yearStmt->get_result();
+            $yearRow = $yearResult->fetch_assoc();
+
+            $yearlySales[$year] = (float)$yearRow['yearly_total'];
+
+            $yearStmt->close();
         }
+    } catch (Throwable $exception) {
+        $databaseError = true;
+    }
+
+    // Use demo data only when the database has no sales for that year.
+    if (
+        $yearlySales[$year] == 0 &&
+        isset($demoMonthlySales[$year])
+    ) {
+        $yearlySales[$year] = array_sum($demoMonthlySales[$year]);
     }
 }
 
-/* Use imported records for yearly comparison when the selected year is historical. */
-if ($usingImportedRecords && $selectedYear <= 2026) {
-    $yearlySales[$selectedYear] = $totalSales;
+$maxYearlySales = max($yearlySales ?: [1]);
+
+if ($maxYearlySales <= 0) {
+    $maxYearlySales = 1;
 }
 
-/* EXPORT CSV: exports exactly the records currently displayed */
+/* =====================================
+   HANDLE CSV EXPORT
+===================================== */
 if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     $filename = 'AquaTrack_Report_' . $selectedYear . '.csv';
 
     header('Content-Type: text/csv; charset=UTF-8');
     header('Content-Disposition: attachment; filename="' . $filename . '"');
-    header('Cache-Control: no-store, no-cache, must-revalidate');
+    header('Pragma: no-cache');
+    header('Expires: 0');
 
     $output = fopen('php://output', 'w');
+
+    // UTF-8 BOM for Excel compatibility
     fprintf($output, chr(0xEF) . chr(0xBB) . chr(0xBF));
 
     fputcsv($output, [
@@ -349,11 +448,11 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
 
     foreach ($records as $record) {
         fputcsv($output, [
-            $record['OrderID'],
-            $record['Fullname'],
-            $record['OrderDate'],
-            number_format((float)$record['TotalAmount'], 2, '.', ''),
-            $record['OrderStatus']
+            $record['OrderID'] ?? '',
+            $record['Fullname'] ?? 'Unknown Customer',
+            $record['OrderDate'] ?? '',
+            number_format((float)($record['TotalAmount'] ?? 0), 2, '.', ''),
+            $record['OrderStatus'] ?? ''
         ]);
     }
 
@@ -361,1665 +460,1986 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     exit();
 }
 
-/* CHART MAXIMUMS */
-$monthlyValues = array_slice($monthlySales, 0, $monthsToDisplay, true);
-$maxMonthlySales = max(1, max($monthlyValues ?: [0]));
-$maxYearlySales = max(1, max($yearlySales ?: [0]));
+/* =====================================
+   NOTIFICATION DATA
+===================================== */
+$notifications = [];
+$pendingOrders = 0;
+$inTransitOrders = 0;
+$recentOrders = [];
+$products = [];
+
+try {
+    $result = $conn->query("
+        SELECT COUNT(*) AS total
+        FROM `order`
+        WHERE LOWER(TRIM(OrderStatus)) = 'pending'
+    ");
+
+    if ($result) {
+        $pendingOrders = (int)$result->fetch_assoc()['total'];
+    } else {
+        $databaseError = true;
+    }
+
+    $result = $conn->query("
+        SELECT COUNT(*) AS total
+        FROM `order`
+        WHERE LOWER(TRIM(OrderStatus))
+        IN ('in transit', 'transit', 'out for delivery', 'shipped')
+    ");
+
+    if ($result) {
+        $inTransitOrders = (int)$result->fetch_assoc()['total'];
+    } else {
+        $databaseError = true;
+    }
+
+    $result = $conn->query("
+        SELECT OrderID, CustomerID, OrderDate, TotalAmount, OrderStatus
+        FROM `order`
+        ORDER BY OrderDate DESC, OrderID DESC
+        LIMIT 5
+    ");
+
+    if ($result) {
+        while ($row = $result->fetch_assoc()) {
+            $recentOrders[] = $row;
+        }
+    } else {
+        $databaseError = true;
+    }
+
+    $result = $conn->query("
+        SELECT ProductID, ProductName, StockQuantity
+        FROM product
+        WHERE StockQuantity <= 50
+        ORDER BY StockQuantity ASC
+        LIMIT 5
+    ");
+
+    if ($result) {
+        while ($row = $result->fetch_assoc()) {
+            $products[] = $row;
+        }
+    } else {
+        $databaseError = true;
+    }
+
+} catch (Throwable $exception) {
+    $databaseError = true;
+}
+
+/* PENDING ORDER NOTIFICATION */
+if ($pendingOrders > 0) {
+    $notifications[] = [
+        'id' => 'pending-' . $pendingOrders,
+        'title' => 'Pending Orders',
+        'message' => $pendingOrders . ' order(s) are waiting for processing.',
+        'icon' => '!',
+        'link' => 'manage_orders.php'
+    ];
+}
+
+/* IN TRANSIT NOTIFICATION */
+if ($inTransitOrders > 0) {
+    $notifications[] = [
+        'id' => 'transit-' . $inTransitOrders,
+        'title' => 'Delivery Updates',
+        'message' => $inTransitOrders . ' order(s) are currently in transit.',
+        'icon' => '↗',
+        'link' => 'delivery_tracking.php'
+    ];
+}
+
+/* LATEST ORDER NOTIFICATION */
+if (!empty($recentOrders)) {
+    $latestOrder = $recentOrders[0];
+
+    $notifications[] = [
+        'id' => 'latest-' . $latestOrder['OrderID'],
+        'title' => 'New Customer Order',
+        'message' => 'Order #' . $latestOrder['OrderID'] .
+            ' was recorded on ' .
+            date('d M Y', strtotime($latestOrder['OrderDate'])),
+        'icon' => '✓',
+        'link' => 'manage_orders.php'
+    ];
+}
+
+/* LOW STOCK NOTIFICATIONS */
+foreach ($products as $product) {
+    $quantity = (int)$product['StockQuantity'];
+
+    $notifications[] = [
+        'id' => 'low-stock-' . $product['ProductID'] . '-' . $quantity,
+        'title' => 'Low Stock Alert',
+        'message' => $product['ProductName'] .
+            ' has only ' . $quantity . ' carton(s) remaining.',
+        'icon' => '!',
+        'link' => 'manage_stock.php'
+    ];
+}
+
+$notificationCount = count($notifications);
+
+/* =====================================
+   REPORT STATUS LABEL
+===================================== */
+if ($reportSource === 'imported') {
+    $sourceLabel = 'Imported CSV Data';
+} elseif ($reportSource === 'demo') {
+    $sourceLabel = 'Sample Demonstration Data';
+} else {
+    $sourceLabel = 'Database Records';
+}
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AquaTrack | Reports & Export</title>
-
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: Arial, sans-serif;
-        }
-
-        body {
-            background: #f1f7fa;
-            color: #173e56;
-        }
-
-        a {
-            text-decoration: none;
-        }
-
-        .dashboard {
-            display: flex;
-            min-height: 100vh;
-        }
-
-        /* SIDEBAR */
-        .sidebar {
-            width: 205px;
-            min-width: 205px;
-            height: 100vh;
-            min-height: 100vh;
-            background: #073451;
-            color: white;
-            padding: 22px 15px;
-            display: flex;
-            flex-direction: column;
-            position: sticky;
-            top: 0;
-            flex-shrink: 0;
-        }
-
-        .logo {
-            display: flex;
-            align-items: center;
-            gap: 9px;
-            margin-bottom: 42px;
-        }
-
-        .logo-icon {
-            width: 38px;
-            height: 38px;
-            background: #078dcc;
-            border-radius: 10px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 21px;
-            flex-shrink: 0;
-        }
-
-        .logo-text h2 {
-            font-size: 11px;
-            letter-spacing: 1px;
-        }
-
-        .logo-text h2 span {
-            color: #38bdf0;
-        }
-
-        .logo-text p {
-            font-size: 6px;
-            letter-spacing: 1.2px;
-            color: #b6d8e8;
-            margin-top: 4px;
-        }
-
-        .sidebar-label {
-            color: #8bb9ce;
-            font-size: 8px;
-            letter-spacing: 1px;
-            margin: 0 0 13px 5px;
-        }
-
-        .sidebar nav {
-            display: flex;
-            flex-direction: column;
-            gap: 5px;
-        }
-
-        .sidebar nav a {
-            color: #d0e2eb;
-            padding: 11px 10px;
-            border-radius: 7px;
-            font-size: 11px;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            transition: .2s;
-        }
-
-        .sidebar nav a:hover,
-        .sidebar nav a.active {
-            background: #124d70;
-            color: white;
-        }
-
-        .sidebar nav a.active {
-            border-left: 3px solid #18b9eb;
-        }
-
-        .nav-icon {
-            width: 15px;
-            text-align: center;
-            font-size: 14px;
-            flex-shrink: 0;
-        }
-
-        .sidebar-bottom {
-            margin-top: auto;
-            width: 100%;
-        }
-
-        .support-card {
-            background: #104765;
-            border-radius: 9px;
-            padding: 12px;
-            margin-bottom: 15px;
-        }
-
-        .support-icon {
-            color: #91def5;
-            font-size: 14px;
-            margin-bottom: 8px;
-        }
-
-        .support-card h4 {
-            font-size: 9px;
-            margin-bottom: 5px;
-        }
-
-        .support-card p {
-            font-size: 8px;
-            color: #b7d1df;
-            line-height: 1.5;
-        }
-
-        .support-card a {
-            display: inline-block;
-            color: #8dddf5;
-            font-size: 8px;
-            margin-top: 8px;
-        }
-
-        .logout-link {
-            display: block;
-            color: #c8dce6;
-            font-size: 10px;
-            padding: 8px 6px;
-        }
-
-        .logout-link:hover {
-            background: #124d70;
-            border-radius: 7px;
-        }
-
-        /* MAIN / TOPBAR */
-        .main-content {
-            flex: 1;
-            min-width: 0;
-        }
-
-        .topbar {
-            height: 60px;
-            background: white;
-            border-bottom: 1px solid #e7eef2;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 0 25px;
-        }
-
-        .topbar-search {
-            display: flex;
-            align-items: center;
-            gap: 9px;
-            color: #91a4af;
-        }
-
-        .topbar-search input {
-            width: 200px;
-            border: none;
-            outline: none;
-            font-size: 10px;
-        }
-
-        .topbar-right {
-            display: flex;
-            align-items: center;
-            gap: 17px;
-        }
-
-        /* NOTIFICATION */
-        .notification-wrapper {
-            position: relative;
-        }
-
-        .notification-button {
-            border: none;
-            background: transparent;
-            color: #8299a7;
-            cursor: pointer;
-            position: relative;
-            padding: 5px;
-        }
-
-        .notification-button svg {
-            width: 20px;
-            height: 20px;
-        }
-
-        .notification-dot {
-            position: absolute;
-            top: 3px;
-            right: 2px;
-            width: 8px;
-            height: 8px;
-            background: #078dcc;
-            border-radius: 50%;
-            border: 1px solid white;
-        }
-
-        .notification-dropdown {
-            display: none;
-            position: absolute;
-            top: 39px;
-            right: -15px;
-            width: 425px;
-            max-width: calc(100vw - 35px);
-            background: white;
-            border: 1px solid #e7eef2;
-            border-radius: 12px;
-            box-shadow: 0 8px 30px rgba(30, 60, 80, .12);
-            z-index: 999;
-            overflow: hidden;
-        }
-
-        .notification-dropdown.show {
-            display: block;
-        }
-
-        .notification-header {
-            height: 60px;
-            padding: 0 20px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            border-bottom: 1px solid #edf1f3;
-        }
-
-        .notification-header strong {
-            font-size: 16px;
-            color: #173e56;
-        }
-
-        .notification-header button {
-            border: none;
-            background: transparent;
-            color: #078dcc;
-            font-size: 11px;
-            cursor: pointer;
-        }
-
-        .notification-item {
-            min-height: 92px;
-            padding: 18px 20px;
-            display: flex;
-            align-items: flex-start;
-            gap: 14px;
-            border-bottom: 1px solid #edf1f3;
-        }
-
-        .notification-circle {
-            width: 46px;
-            height: 46px;
-            min-width: 46px;
-            background: #e5f6fb;
-            color: #078dcc;
-            border-radius: 50%;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            font-size: 23px;
-        }
-
-        .notification-content {
-            flex: 1;
-            padding-top: 3px;
-        }
-
-        .notification-content strong {
-            font-size: 13px;
-            color: #173e56;
-        }
-
-        .notification-content p {
-            font-size: 12px;
-            color: #8299a7;
-            margin-top: 7px;
-        }
-
-        .notification-content small {
-            display: block;
-            font-size: 10px;
-            color: #a0adb4;
-            margin-top: 7px;
-        }
-
-        .unread-dot {
-            width: 7px;
-            height: 7px;
-            background: #078dcc;
-            border-radius: 50%;
-            margin-top: 8px;
-        }
-
-        .notification-item.read {
-            opacity: .65;
-        }
-
-        .notification-item.read .unread-dot {
-            display: none;
-        }
-
-        .notification-footer {
-            padding: 13px 20px;
-            text-align: center;
-            background: #fafcfd;
-            color: #91a4af;
-            font-size: 10px;
-        }
-
-        /* ADMIN PROFILE */
-        .admin-profile {
-            display: flex;
-            align-items: center;
-            gap: 9px;
-        }
-
-        .admin-avatar {
-            width: 36px;
-            height: 36px;
-            border-radius: 10px;
-            background: #e2f5fa;
-            color: #078bc4;
-            border: 1px solid #c7e3ec;
-            display: grid;
-            place-items: center;
-            font-size: 12px;
-            font-weight: bold;
-        }
-
-        .admin-details strong {
-            display: block;
-            font-size: 10px;
-        }
-
-        .admin-details span {
-            font-size: 8px;
-            color: #91a4af;
-        }
-
-        /* CONTENT */
-        .content {
-            padding: 25px 28px;
-            max-width: 1500px;
-            margin: auto;
-        }
-
-        .page-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 15px;
-            margin-bottom: 22px;
-        }
-
-        .eyebrow {
-            color: #078dcc;
-            font-size: 9px;
-            font-weight: bold;
-            letter-spacing: 1.5px;
-            margin-bottom: 10px;
-        }
-
-        .page-header h1 {
-            font-size: 21px;
-            font-weight: 500;
-            margin-bottom: 7px;
-        }
-
-        .page-header p {
-            font-size: 10px;
-            color: #8299a7;
-        }
-
-        .year-form {
-            display: flex;
-            gap: 8px;
-        }
-
-        .year-form select {
-            height: 36px;
-            border: 1px solid #dce8ee;
-            border-radius: 6px;
-            padding: 0 10px;
-            background: white;
-            color: #35546a;
-        }
-
-        .primary-button {
-            height: 36px;
-            padding: 0 14px;
-            border: none;
-            border-radius: 6px;
-            background: #078dcc;
-            color: white;
-            font-size: 10px;
-            font-weight: bold;
-            cursor: pointer;
-        }
-
-        .notice,
-        .success-message,
-        .error-message {
-            padding: 11px 13px;
-            border-radius: 7px;
-            font-size: 9px;
-            margin-bottom: 17px;
-        }
-
-        .notice {
-            background: #fff8e8;
-            border: 1px solid #f3dfad;
-            color: #86631d;
-        }
-
-        .success-message {
-            background: #e8f8ef;
-            color: #267849;
-            border: 1px solid #ccebd8;
-        }
-
-        .error-message {
-            background: #fff0ef;
-            color: #b13e37;
-            border: 1px solid #f2d0ce;
-        }
-
-        /* SUMMARY CARDS */
-        .summary-cards {
-            display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 13px;
-            margin-bottom: 20px;
-        }
-
-        .summary-card {
-            background: white;
-            border: 1px solid #e4edf1;
-            border-radius: 11px;
-            padding: 16px;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            min-height: 85px;
-        }
-
-        .summary-icon {
-            width: 42px;
-            height: 42px;
-            min-width: 42px;
-            border-radius: 10px;
-            background: #e5f6fb;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            font-size: 20px;
-        }
-
-        .summary-info p {
-            color: #8299a7;
-            font-size: 9px;
-            margin-bottom: 6px;
-        }
-
-        .summary-info h2 {
-            font-size: 19px;
-        }
-
-        /* CHARTS */
-        .chart-grid {
-            display: grid;
-            grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr);
-            gap: 16px;
-            margin-bottom: 20px;
-        }
-
-        .chart-card {
-            background: white;
-            border: 1px solid #e4edf1;
-            border-radius: 12px;
-            padding: 20px;
-            min-width: 0;
-        }
-
-        .chart-heading {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            margin-bottom: 18px;
-        }
-
-        .chart-heading h2 {
-            font-size: 14px;
-            margin-bottom: 6px;
-        }
-
-        .chart-heading p {
-            color: #91a4af;
-            font-size: 9px;
-        }
-
-        .chart-label {
-            background: #e5f6fb;
-            color: #078dcc;
-            border-radius: 5px;
-            padding: 5px 8px;
-            font-size: 8px;
-        }
-
-        .monthly-chart,
-        .yearly-chart {
-            height: 230px;
-            display: flex;
-            align-items: flex-end;
-            gap: 9px;
-            padding: 12px 5px 0;
-            border-bottom: 1px solid #dfe9ee;
-        }
-
-        .month-column,
-        .year-column {
-            flex: 1;
-            min-width: 0;
-            height: 100%;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: flex-end;
-        }
-
-        .bar-value,
-        .year-value {
-            color: #8299a7;
-            font-size: 7px;
-            margin-bottom: 5px;
-            white-space: nowrap;
-        }
-
-        .month-bar,
-        .year-bar {
-            width: 65%;
-            max-width: 35px;
-            min-height: 3px;
-            background: linear-gradient(180deg, #27b9e5, #078dcc);
-            border-radius: 5px 5px 0 0;
-        }
-
-        .month-label,
-        .year-label {
-            color: #8299a7;
-            font-size: 8px;
-            margin-top: 8px;
-            position: relative;
-            bottom: -21px;
-        }
-
-        .monthly-chart-area,
-        .yearly-chart-area {
-            padding-bottom: 24px;
-        }
-
-        .chart-footer {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-top: 14px;
-            color: #91a4af;
-            font-size: 8px;
-        }
-
-        .chart-legend {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-
-        .legend-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 2px;
-            background: #078dcc;
-        }
-
-        /* SALES RECORDS / IMPORT EXPORT */
-        .records-panel {
-            background: white;
-            border: 1px solid #e4edf1;
-            border-radius: 12px;
-            padding: 19px;
-            margin-bottom: 20px;
-        }
-
-        .records-heading {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 12px;
-            margin-bottom: 18px;
-        }
-
-        .records-heading h2 {
-            font-size: 15px;
-            margin-bottom: 5px;
-        }
-
-        .records-heading p {
-            color: #91a4af;
-            font-size: 9px;
-        }
-
-        .action-buttons {
-            display: flex;
-            gap: 8px;
-            flex-wrap: wrap;
-        }
-
-        .export-button,
-        .import-button {
-            display: inline-flex;
-            align-items: center;
-            gap: 7px;
-            border: none;
-            border-radius: 6px;
-            padding: 10px 13px;
-            font-size: 9px;
-            font-weight: bold;
-            cursor: pointer;
-        }
-
-        .export-button {
-            background: #078dcc;
-            color: white;
-        }
-
-        .import-button {
-            background: #e5f6fb;
-            color: #078dcc;
-        }
-
-        .import-form {
-            background: #f7fbfd;
-            border: 1px solid #e5eef2;
-            border-radius: 8px;
-            padding: 13px;
-            margin-bottom: 17px;
-        }
-
-        .import-form label {
-            display: block;
-            color: #35546a;
-            font-size: 9px;
-            font-weight: bold;
-            margin-bottom: 8px;
-        }
-
-        .import-form input {
-            max-width: 100%;
-            font-size: 9px;
-            margin-right: 10px;
-        }
-
-        .import-help {
-            color: #8299a7;
-            font-size: 8px;
-            margin-top: 8px;
-        }
-
-        .table-container {
-            width: 100%;
-            overflow-x: auto;
-        }
-
-        .records-table {
-            width: 100%;
-            border-collapse: collapse;
-            min-width: 650px;
-        }
-
-        .records-table th {
-            color: #91a4af;
-            font-size: 8px;
-            text-align: left;
-            padding: 12px 9px;
-            border-bottom: 1px solid #edf2f5;
-        }
-
-        .records-table td {
-            color: #35546a;
-            font-size: 9px;
-            padding: 13px 9px;
-            border-bottom: 1px solid #f0f3f5;
-        }
-
-        .order-code,
-        .amount {
-            font-weight: bold;
-        }
-
-        .status {
-            display: inline-block;
-            padding: 5px 8px;
-            border-radius: 12px;
-            font-size: 7px;
-        }
-
-        .status.pending {
-            background: #fff5df;
-            color: #b77b12;
-        }
-
-        .status.processing {
-            background: #eaf2ff;
-            color: #4779bc;
-        }
-
-        .status.transit {
-            background: #e5f6fb;
-            color: #0784b9;
-        }
-
-        .status.delivered {
-            background: #e7f8ef;
-            color: #258451;
-        }
-
-        .empty-records {
-            text-align: center;
-            color: #91a4af;
-            padding: 30px !important;
-        }
-
-        /* RESPONSIVE */
-        @media (max-width: 1050px) {
-            .summary-cards {
-                grid-template-columns: repeat(2, 1fr);
-            }
-
-            .chart-grid {
-                grid-template-columns: 1fr;
-            }
-        }
-
-        @media (max-width: 700px) {
-            .sidebar {
-                width: 65px;
-                min-width: 65px;
-                padding: 15px 8px;
-            }
-
-            .logo {
-                justify-content: center;
-            }
-
-            .logo-text,
-            .sidebar-label,
-            .sidebar nav a span:not(.nav-icon),
-            .support-card,
-            .logout-link {
-                display: none;
-            }
-
-            .sidebar nav a {
-                justify-content: center;
-                padding: 12px 5px;
-            }
-
-            .topbar {
-                padding: 0 12px;
-            }
-
-            .topbar-search input {
-                width: 100px;
-            }
-
-            .admin-details {
-                display: none;
-            }
-
-            .content {
-                padding: 18px 13px;
-            }
-
-            .page-header {
-                align-items: flex-start;
-                flex-direction: column;
-            }
-
-            .year-form {
-                width: 100%;
-            }
-
-            .year-form select {
-                flex: 1;
-            }
-
-            .records-heading {
-                align-items: flex-start;
-                flex-direction: column;
-            }
-
-            .notification-dropdown {
-                width: min(425px, calc(100vw - 85px));
-                right: -65px;
-            }
-        }
-
-        @media (max-width: 450px) {
-            .summary-cards {
-                gap: 8px;
-            }
-
-            .summary-card {
-                padding: 10px;
-                gap: 7px;
-            }
-
-            .summary-icon {
-                width: 33px;
-                height: 33px;
-                min-width: 33px;
-                font-size: 16px;
-            }
-
-            .summary-info p {
-                font-size: 7px;
-            }
-
-            .summary-info h2 {
-                font-size: 15px;
-            }
-
-            .chart-card,
-            .records-panel {
-                padding: 13px;
-            }
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AquaTrack | Reports & Export</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: Arial, sans-serif;
+}
+
+body {
+    background: #f3f8fb;
+    color: #17384e;
+}
+
+a { text-decoration: none; }
+
+button, input, select {
+    font-family: inherit;
+}
+
+.dashboard {
+    display: flex;
+    min-height: 100vh;
+}
+
+/* SIDEBAR */
+.sidebar {
+    width: 205px;
+    min-width: 205px;
+    min-height: 100vh;
+    background: #073451;
+    color: white;
+    padding: 22px 15px;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+}
+
+.logo {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 42px;
+}
+
+.logo-icon {
+    width: 38px;
+    height: 38px;
+    background: #078dcc;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 21px;
+}
+
+.logo-text h2 {
+    font-size: 11px;
+    letter-spacing: 1px;
+}
+
+.logo-text h2 span { color: #38bdf0; }
+
+.logo-text p {
+    font-size: 6px;
+    letter-spacing: 1.2px;
+    color: #b6d8e8;
+    margin-top: 4px;
+}
+
+.sidebar-label {
+    color: #8bb9ce;
+    font-size: 8px;
+    letter-spacing: 1px;
+    margin: 0 0 13px 5px;
+}
+
+.sidebar nav {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.sidebar nav a {
+    color: #d0e2eb;
+    padding: 11px 10px;
+    border-radius: 7px;
+    font-size: 11px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.sidebar nav a:hover,
+.sidebar nav a.active {
+    background: #124d70;
+    color: white;
+}
+
+.sidebar nav a.active {
+    border-left: 3px solid #18b9eb;
+}
+
+.nav-icon {
+    width: 15px;
+    text-align: center;
+    font-size: 14px;
+}
+
+.sidebar-bottom {
+    margin-top: auto;
+    width: 100%;
+    transform: translateY(-15px);
+    padding-top: 0;
+    padding-bottom: 20px;
+}
+
+.logout-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    color: #c8dce6;
+    font-size: 12px;
+    padding: 11px 10px;
+    text-decoration: none;
+    border-radius: 7px;
+}
+
+.logout-link:hover {
+    background: #124d70;
+    color: white;
+}
+
+.logout-icon {
+    width: 15px;
+    text-align: center;
+    font-size: 17px;
+    line-height: 1;
+}
+
+/* MAIN */
+.main-content {
+    flex: 1;
+    min-width: 0;
+}
+
+/* TOPBAR */
+.topbar {
+    height: 60px;
+    background: white;
+    border-bottom: 1px solid #e7eef2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 25px;
+}
+
+.topbar-search {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: #91a4af;
+    position: relative;
+}
+
+.topbar-search input {
+    width: 200px;
+    border: none;
+    outline: none;
+    font-size: 10px;
+    color: #35546a;
+    background: transparent;
+}
+
+/* SEARCH SUGGESTIONS */
+.search-suggestions {
+    display: none;
+    position: absolute;
+    top: calc(100% + 16px);
+    left: -10px;
+    width: 280px;
+    background: white;
+    border: 1px solid #e5edf1;
+    border-radius: 10px;
+    box-shadow: 0 8px 25px rgba(0,0,0,.12);
+    z-index: 1500;
+    overflow: hidden;
+    padding: 6px;
+}
+
+.search-suggestions.show { display: block; }
+
+.search-suggestion {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 11px 10px;
+    border-radius: 7px;
+    color: #35546a;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.search-suggestion:hover,
+.search-suggestion.selected {
+    background: #f0f8fb;
+}
+
+.suggestion-icon {
+    width: 25px;
+    height: 25px;
+    border-radius: 7px;
+    background: #e5f6fb;
+    color: #078dcc;
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+}
+
+.search-no-result {
+    padding: 13px 10px;
+    color: #8299a7;
+    font-size: 10px;
+}
+
+.topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 17px;
+}
+
+/* NOTIFICATIONS */
+.notification-wrapper { position: relative; }
+
+.notification-button {
+    border: none;
+    background: transparent;
+    color: #8299a7;
+    cursor: pointer;
+    padding: 5px;
+    position: relative;
+}
+
+.notification-button svg {
+    width: 19px;
+    height: 19px;
+}
+
+.notification-dot {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 8px;
+    height: 8px;
+    background: #078dcc;
+    border-radius: 50%;
+}
+
+.notification-dropdown {
+    display: none;
+    position: absolute;
+    top: 38px;
+    right: -15px;
+    width: 380px;
+    max-width: calc(100vw - 30px);
+    background: white;
+    border: 1px solid #e7eef2;
+    border-radius: 10px;
+    box-shadow: 0 8px 25px rgba(0,0,0,.12);
+    z-index: 1000;
+    overflow: hidden;
+}
+
+.notification-dropdown.show { display: block; }
+
+.notification-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px;
+    border-bottom: 1px solid #edf1f3;
+}
+
+.notification-header strong { font-size: 14px; }
+
+.notification-header button {
+    background: transparent;
+    border: none;
+    color: #078dcc;
+    font-size: 10px;
+    cursor: pointer;
+}
+
+.notification-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+    border-bottom: 1px solid #edf1f3;
+    color: inherit;
+}
+
+.notification-item:hover { background: #f5fafc; }
+
+.notification-item.is-read { opacity: .55; }
+
+.notification-circle {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #e5f6fb;
+    color: #078dcc;
+    border-radius: 50%;
+    font-size: 18px;
+}
+
+.notification-content strong { font-size: 11px; }
+
+.notification-content p {
+    font-size: 10px;
+    color: #8299a7;
+    margin-top: 5px;
+    line-height: 1.5;
+}
+
+.notification-empty {
+    padding: 22px 16px;
+    text-align: center;
+}
+
+.notification-empty strong {
+    font-size: 12px;
+    color: #35546a;
+}
+
+.notification-empty p {
+    margin-top: 6px;
+    color: #8299a7;
+    font-size: 10px;
+}
+
+.notification-footer {
+    padding: 12px;
+    text-align: center;
+    font-size: 9px;
+    color: #91a4af;
+    background: #fafcfd;
+}
+
+/* ADMIN PROFILE */
+.admin-profile {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+.admin-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: #e2f5fa;
+    color: #078bc4;
+    border: 1px solid #c7e3ec;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+.admin-details strong {
+    display: block;
+    font-size: 10px;
+    color: #35546a;
+}
+
+.admin-details span {
+    font-size: 8px;
+    color: #91a4af;
+}
+
+/* PAGE CONTENT */
+.content {
+    padding: 25px 28px;
+    max-width: 1400px;
+    margin: auto;
+}
+
+.page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 22px;
+}
+
+.eyebrow {
+    color: #078dcc;
+    font-size: 9px;
+    font-weight: bold;
+    letter-spacing: 1.4px;
+    margin-bottom: 8px;
+}
+
+.page-header h1 {
+    font-size: 20px;
+    font-weight: 500;
+    color: #173e56;
+    margin-bottom: 7px;
+}
+
+.page-header p {
+    font-size: 10px;
+    color: #8299a7;
+}
+
+.year-select {
+    border: 1px solid #dce8ee;
+    background: white;
+    border-radius: 7px;
+    padding: 10px 13px;
+    color: #35546a;
+    font-size: 10px;
+    outline: none;
+    cursor: pointer;
+}
+
+/* MESSAGES */
+.message {
+    padding: 11px 14px;
+    border-radius: 7px;
+    margin-bottom: 15px;
+    font-size: 10px;
+}
+
+.success-message {
+    background: #e7f8ef;
+    color: #258451;
+}
+
+.error-message {
+    background: #fff0ee;
+    color: #bd5147;
+}
+
+.database-message {
+    background: #fff5df;
+    color: #94700b;
+    border: 1px solid #f0e2b6;
+    padding: 11px 14px;
+    border-radius: 7px;
+    margin-bottom: 15px;
+    font-size: 10px;
+}
+
+.demo-message {
+    background: #eaf6fb;
+    color: #26728f;
+    border: 1px solid #d5edf6;
+    padding: 11px 14px;
+    border-radius: 7px;
+    margin-bottom: 15px;
+    font-size: 10px;
+}
+
+.source-label {
+    display: inline-block;
+    padding: 5px 9px;
+    background: #e5f6fb;
+    color: #078dcc;
+    border-radius: 15px;
+    font-size: 8px;
+    font-weight: bold;
+    margin-bottom: 16px;
+}
+
+/* SUMMARY CARDS */
+.summary-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 13px;
+    margin-bottom: 20px;
+}
+
+.summary-card {
+    min-height: 90px;
+    background: white;
+    border: 1px solid #e4edf1;
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+}
+
+.summary-icon {
+    width: 37px;
+    height: 37px;
+    min-width: 37px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    background: #e5f6fb;
+    color: #078dcc;
+    font-size: 17px;
+}
+
+.summary-card:nth-child(2) .summary-icon {
+    background: #eaf8ef;
+    color: #29945b;
+}
+
+.summary-card:nth-child(3) .summary-icon {
+    background: #fff5df;
+    color: #bd851d;
+}
+
+.summary-card:nth-child(4) .summary-icon {
+    background: #f0edff;
+    color: #7865c8;
+}
+
+.summary-info {
+    min-width: 0;
+}
+
+.summary-info span {
+    display: block;
+    font-size: 8px;
+    color: #91a4af;
+    margin-bottom: 7px;
+}
+
+.summary-info strong {
+    display: block;
+    font-size: 17px;
+    color: #35546a;
+    overflow-wrap: anywhere;
+}
+
+.summary-info small {
+    display: block;
+    color: #91a4af;
+    font-size: 7px;
+    margin-top: 4px;
+}
+
+/* REPORT PANELS */
+.report-grid {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr;
+    gap: 15px;
+    margin-bottom: 18px;
+}
+
+.report-panel {
+    background: white;
+    border: 1px solid #e4edf1;
+    border-radius: 12px;
+    padding: 17px;
+    min-width: 0;
+}
+
+.panel-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 18px;
+}
+
+.panel-heading h2 {
+    color: #35546a;
+    font-size: 11px;
+    margin-bottom: 5px;
+}
+
+.panel-heading p {
+    color: #91a4af;
+    font-size: 8px;
+}
+
+/* MONTHLY BAR CHART */
+.monthly-chart {
+    height: 205px;
+    display: flex;
+    align-items: flex-end;
+    gap: 9px;
+    padding: 10px 2px 0;
+    border-bottom: 1px solid #e9f0f3;
+}
+
+.month-column {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 7px;
+}
+
+.month-value {
+    color: #8299a7;
+    font-size: 7px;
+    white-space: nowrap;
+}
+
+.month-bar-area {
+    height: 145px;
+    width: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+}
+
+.month-bar {
+    width: min(25px, 80%);
+    min-height: 2px;
+    background: #078dcc;
+    border-radius: 5px 5px 0 0;
+    transition: .2s;
+}
+
+.month-bar:hover {
+    background: #045f8a;
+}
+
+.month-label {
+    color: #8299a7;
+    font-size: 7px;
+    padding-bottom: 8px;
+}
+
+/* YEARLY COMPARISON */
+.yearly-list {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.yearly-row {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.yearly-label {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    color: #587486;
+    font-size: 9px;
+}
+
+.yearly-label strong {
+    color: #35546a;
+    font-size: 9px;
+}
+
+.yearly-track {
+    width: 100%;
+    height: 9px;
+    border-radius: 10px;
+    background: #edf3f6;
+    overflow: hidden;
+}
+
+.yearly-fill {
+    height: 100%;
+    border-radius: 10px;
+    background: #078dcc;
+}
+
+.yearly-row.current .yearly-fill {
+    background: #20a6d5;
+}
+
+/* RECORDS TABLE */
+.records-panel {
+    background: white;
+    border: 1px solid #e4edf1;
+    border-radius: 12px;
+    padding: 17px;
+    margin-bottom: 18px;
+}
+
+.records-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 15px;
+}
+
+.records-heading h2 {
+    color: #35546a;
+    font-size: 11px;
+    margin-bottom: 5px;
+}
+
+.records-heading p {
+    color: #91a4af;
+    font-size: 8px;
+}
+
+.records-search {
+    width: 220px;
+    max-width: 45%;
+    border: 1px solid #edf1f3;
+    background: #fafcfd;
+    border-radius: 5px;
+    padding: 9px 10px;
+    outline: none;
+    font-size: 9px;
+}
+
+.records-search:focus {
+    border-color: #078dcc;
+}
+
+.table-container {
+    width: 100%;
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 620px;
+}
+
+th {
+    color: #91a4af;
+    font-size: 7px;
+    text-align: left;
+    padding: 12px 8px;
+    border-bottom: 1px solid #edf2f5;
+    letter-spacing: .4px;
+}
+
+td {
+    color: #35546a;
+    font-size: 8px;
+    padding: 13px 8px;
+    border-bottom: 1px solid #f0f3f5;
+}
+
+.order-code {
+    font-weight: bold;
+}
+
+.status-badge {
+    display: inline-block;
+    padding: 5px 8px;
+    border-radius: 12px;
+    font-size: 7px;
+    font-weight: bold;
+    background: #eaf1f5;
+    color: #587486;
+}
+
+.status-completed {
+    background: #e7f8ef;
+    color: #258451;
+}
+
+.status-pending {
+    background: #fff5df;
+    color: #b77b12;
+}
+
+.status-transit {
+    background: #e5f6fb;
+    color: #078dcc;
+}
+
+.status-cancelled {
+    background: #fff0ee;
+    color: #bd5147;
+}
+
+.empty-message {
+    padding: 20px;
+    text-align: center;
+    color: #91a4af;
+    font-size: 10px;
+}
+
+/* IMPORT AND EXPORT */
+.export-panel {
+    background: white;
+    border: 1px solid #e4edf1;
+    border-radius: 12px;
+    padding: 17px;
+    margin-bottom: 20px;
+}
+
+.export-heading {
+    margin-bottom: 15px;
+}
+
+.export-heading h2 {
+    font-size: 11px;
+    color: #35546a;
+    margin-bottom: 5px;
+}
+
+.export-heading p {
+    font-size: 8px;
+    color: #91a4af;
+}
+
+.export-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    flex-wrap: wrap;
+}
+
+.import-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.import-form input[type="file"] {
+    max-width: 230px;
+    font-size: 9px;
+    color: #8299a7;
+}
+
+.primary-button,
+.secondary-button {
+    border: none;
+    border-radius: 7px;
+    padding: 10px 14px;
+    font-size: 9px;
+    font-weight: bold;
+    cursor: pointer;
+    display: inline-block;
+}
+
+.primary-button {
+    background: #078dcc;
+    color: white;
+}
+
+.primary-button:hover {
+    background: #056f9f;
+}
+
+.secondary-button {
+    background: #e5f6fb;
+    color: #078dcc;
+}
+
+.secondary-button:hover {
+    background: #d4edf6;
+}
+
+.csv-note {
+    color: #91a4af;
+    font-size: 8px;
+    margin-top: 13px;
+    line-height: 1.6;
+}
+
+/* RESPONSIVE */
+@media (max-width: 1050px) {
+    .summary-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .report-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 700px) {
+    .sidebar {
+        width: 65px;
+        min-width: 65px;
+        padding: 15px 8px;
+    }
+
+    .logo {
+        justify-content: center;
+    }
+
+    .logo-text,
+    .sidebar-label,
+    .sidebar nav a span:not(.nav-icon),
+    .logout-link span:not(.logout-icon) {
+        display: none;
+    }
+
+    .sidebar nav a {
+        justify-content: center;
+        padding: 12px 5px;
+    }
+
+    .logout-link {
+        padding: 12px 5px;
+        text-align: center;
+    }
+
+    .sidebar-bottom {
+        margin-top: auto;
+        width: 100%;
+        transform: translateY(-15px);
+        padding-top: 0;
+        padding-bottom: 20px;
+    }
+
+    .topbar {
+        padding: 0 12px;
+    }
+
+    .topbar-search input {
+        width: 100px;
+    }
+
+    .search-suggestions {
+        width: 230px;
+        left: -5px;
+    }
+
+    .admin-details {
+        display: none;
+    }
+
+    .content {
+        padding: 15px;
+    }
+
+    .page-header {
+        align-items: flex-start;
+    }
+
+    .monthly-chart {
+        gap: 4px;
+    }
+
+    .month-value {
+        font-size: 6px;
+    }
+}
+
+@media (max-width: 450px) {
+    .summary-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .page-header {
+        flex-direction: column;
+    }
+
+    .records-heading {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .records-search {
+        width: 100%;
+        max-width: none;
+    }
+
+    .export-actions {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .import-form {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+</style>
 </head>
 
 <body>
-    <div class="dashboard">
 
-        <!-- SIDEBAR -->
-        <aside class="sidebar">
+<div class="dashboard">
 
-            <div class="logo">
-                <div class="logo-icon">💧</div>
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
 
-                <div class="logo-text">
-                    <h2><span>AQUA</span>TRACK</h2>
-                    <p>SUPPLY & DELIVERY</p>
-                </div>
+        <div class="logo">
+            <div class="logo-icon">💧</div>
+
+            <div class="logo-text">
+                <h2><span>AQUA</span>TRACK</h2>
+                <p>SUPPLY & DELIVERY</p>
+            </div>
+        </div>
+
+        <p class="sidebar-label">ADMIN PORTAL</p>
+
+        <nav id="sidebarMenu">
+
+            <a href="admin_dashboard.php">
+                <span class="nav-icon">▦</span>
+                <span>Dashboard</span>
+            </a>
+
+            <a href="manage_stock.php">
+                <span class="nav-icon">▣</span>
+                <span>Manage Stock</span>
+            </a>
+
+            <a href="manage_orders.php">
+                <span class="nav-icon">⬡</span>
+                <span>Order Management</span>
+            </a>
+
+            <a href="delivery_tracking.php">
+                <span class="nav-icon">♧</span>
+                <span>Delivery Tracking</span>
+            </a>
+
+            <a href="reports.php" class="active">
+                <span class="nav-icon">▤</span>
+                <span>Reports & Export</span>
+            </a>
+
+            <a href="top_customers.php">
+                <span class="nav-icon">♙</span>
+                <span>Top Customers</span>
+            </a>
+
+        </nav>
+
+        <div class="sidebar-bottom">
+    <a href="../logout.php"
+       class="logout-link"
+       onclick="return confirm('Are you sure you want to log out?')">
+        <span class="logout-icon">↪</span>
+        <span>Logout</span>
+    </a>
+</div>
+
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+
+        <!-- TOPBAR -->
+        <header class="topbar">
+
+            <div class="topbar-search">
+                <span>⌕</span>
+
+                <input
+                    type="text"
+                    id="pageSearch"
+                    placeholder="Search menu..."
+                    autocomplete="off"
+                    aria-label="Search menu">
+
+                <div class="search-suggestions"
+                     id="searchSuggestions"></div>
             </div>
 
-            <p class="sidebar-label">ADMIN PORTAL</p>
+            <div class="topbar-right">
 
-            <nav>
-                <a href="admin_dashboard.php">
-                    <span class="nav-icon">▦</span>
-                    <span>Dashboard</span>
-                </a>
+                <!-- NOTIFICATION BUTTON -->
+                <div class="notification-wrapper">
 
-                <a href="manage_stock.php">
-                    <span class="nav-icon">▣</span>
-                    <span>Manage Stock</span>
-                </a>
-
-                <a href="manage_orders.php">
-                    <span class="nav-icon">⬡</span>
-                    <span>Order Management</span>
-                </a>
-
-                <a href="delivery_tracking.php">
-                    <span class="nav-icon">♧</span>
-                    <span>Delivery Tracking</span>
-                </a>
-
-                <a href="reports.php" class="active">
-                    <span class="nav-icon">▤</span>
-                    <span>Reports & Export</span>
-                </a>
-
-                <a href="top_customers.php">
-                    <span class="nav-icon">♙</span>
-                    <span>Top Customers</span>
-                </a>
-            </nav>
-
-            <div class="sidebar-bottom">
-
-                <div class="support-card">
-                    <div class="support-icon">▣</div>
-                    <h4>Need assistance?</h4>
-                    <p>Our support team is here.</p>
-                    <a href="support.php">Get help →</a>
-                </div>
-
-                <a href="../logout.php" class="logout-link"
-                    onclick="return confirm('Are you sure you want to log out?')">
-                    ↪ &nbsp; Logout
-                </a>
-
-            </div>
-        </aside>
-
-        <main class="main-content">
-
-            <!-- TOPBAR -->
-            <header class="topbar">
-
-                <div class="topbar-search">
-                    <span>⌕</span>
-                    <input type="text" placeholder="Search page...">
-                </div>
-
-                <div class="topbar-right">
-
-                    <!-- NOTIFICATION -->
-                    <div class="notification-wrapper">
-
-                        <button type="button"
+                    <button type="button"
                             class="notification-button"
                             id="notificationButton"
                             title="Notifications"
                             aria-label="Notifications">
 
-                            <svg viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                stroke-width="1.8"
-                                stroke-linecap="round"
-                                stroke-linejoin="round">
+                        <svg viewBox="0 0 24 24"
+                             fill="none"
+                             stroke="currentColor"
+                             stroke-width="1.8"
+                             stroke-linecap="round"
+                             stroke-linejoin="round">
 
-                                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+                            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+                            <path d="M10 21h4"></path>
 
-                                <path d="M10 21h4"></path>
+                        </svg>
 
-                            </svg>
-
+                        <?php if ($notificationCount > 0): ?>
                             <span class="notification-dot"
-                                id="notificationDot"></span>
+                                  id="notificationDot"></span>
+                        <?php endif; ?>
 
-                        </button>
+                    </button>
 
-                        <div class="notification-dropdown"
-                            id="notificationDropdown">
+                    <!-- NOTIFICATION DROPDOWN -->
+                    <div class="notification-dropdown"
+                         id="notificationDropdown">
 
-                            <div class="notification-header">
+                        <div class="notification-header">
+                            <strong id="notificationCountLabel">
+                                Notifications (<?= $notificationCount ?>)
+                            </strong>
 
-                                <strong>Notifications</strong>
+                            <button type="button" id="markAllRead">
+                                Mark all as read
+                            </button>
+                        </div>
 
-                                <button type="button" id="markAllRead">
-                                    Mark all as read
-                                </button>
+                        <div id="notificationList">
 
-                            </div>
+                            <?php if (!empty($notifications)): ?>
 
-                            <div class="notification-item unread">
+                                <?php foreach ($notifications as $notification): ?>
 
-                                <div class="notification-circle">✓</div>
+                                    <a class="notification-item"
+                                       data-notification-id="<?= e($notification['id']) ?>"
+                                       href="<?= e($notification['link']) ?>">
 
-                                <div class="notification-content">
+                                        <div class="notification-circle">
+                                            <?= e($notification['icon']) ?>
+                                        </div>
 
-                                    <strong>Customer insights</strong>
+                                        <div class="notification-content">
+                                            <strong><?= e($notification['title']) ?></strong>
+                                            <p><?= e($notification['message']) ?></p>
+                                        </div>
 
-                                    <p>Top customer ranking is available.</p>
+                                    </a>
 
-                                    <small>Recent update</small>
+                                <?php endforeach; ?>
 
+                            <?php else: ?>
+
+                                <div class="notification-empty">
+                                    <strong>You're all caught up!</strong>
+                                    <p>There are no new order updates.</p>
                                 </div>
 
-                                <span class="unread-dot"></span>
-
-                            </div>
-
-                            <div class="notification-item unread">
-
-                                <div class="notification-circle">!</div>
-
-                                <div class="notification-content">
-
-                                    <strong>Order updates</strong>
-
-                                    <p>Check your latest order records.</p>
-
-                                    <small>Recent update</small>
-
-                                </div>
-
-                                <span class="unread-dot"></span>
-
-                            </div>
-
-                            <div class="notification-footer">
-                                AquaTrack Admin Portal
-                            </div>
+                            <?php endif; ?>
 
                         </div>
 
-                    </div>
-
-                    <!-- ADMIN PROFILE -->
-                    <div class="admin-profile">
-
-                        <div class="admin-avatar">
-                            <?= e(strtoupper(substr($adminName, 0, 2))) ?>
-                        </div>
-
-                        <div class="admin-details">
-
-                            <strong><?= e($adminName) ?></strong>
-
-                            <span>System Administrator</span>
-
+                        <div class="notification-footer">
+                            AquaTrack Admin Portal
                         </div>
 
                     </div>
 
                 </div>
 
-            </header>
+                <!-- ADMIN PROFILE -->
+                <div class="admin-profile">
 
-            <div class="content">
-
-                <!-- PAGE HEADER -->
-                <section class="page-header">
-
-                    <div>
-
-                        <p class="eyebrow">BUSINESS PERFORMANCE</p>
-
-                        <h1>Reports & Export</h1>
-
-                        <p>
-                            Monitor sales performance and review AquaTrack order records.
-                        </p>
-
+                    <div class="admin-avatar">
+                        <?= e(strtoupper(substr($adminName, 0, 2))) ?>
                     </div>
 
-                    <form method="GET" class="year-form">
-
-                        <select name="year">
-
-                            <?php foreach ($allowedYears as $year): ?>
-
-                                <option value="<?= $year ?>"
-                                    <?= $selectedYear === $year ? 'selected' : '' ?>>
-
-                                    <?= $year ?>
-
-                                </option>
-
-                            <?php endforeach; ?>
-
-                        </select>
-
-                        <button type="submit" class="primary-button">
-                            View Report
-                        </button>
-
-                    </form>
-
-                </section>
-
-                <!-- IMPORT / ERROR MESSAGES -->
-
-                <?php if ($importMessage !== ''): ?>
-
-                    <div class="success-message">
-                        <?= e($importMessage) ?>
+                    <div class="admin-details">
+                        <strong><?= e($adminName) ?></strong>
+                        <span>System Administrator</span>
                     </div>
 
-                <?php endif; ?>
-
-                <?php if ($importError !== ''): ?>
-
-                    <div class="error-message">
-                        <?= e($importError) ?>
-                    </div>
-
-                <?php endif; ?>
-
-                <?php if ($dbError !== ''): ?>
-
-                    <div class="error-message">
-                        <?= e($dbError) ?>
-                    </div>
-
-                <?php endif; ?>
-
-                <!-- DEMO / DATA NOTICE -->
-
-                <?php if ($usingDemoRecords): ?>
-
-                    <div class="notice">
-
-                        Demonstration records are displayed because no actual database
-                        records are available for <?= $selectedYear ?>.
-                        These are sample records for interface testing,
-                        not actual company sales.
-
-                    </div>
-
-                <?php elseif ($usingImportedRecords): ?>
-
-                    <div class="notice">
-
-                        Imported CSV records are currently displayed for
-                        <?= $selectedYear ?>.
-                        These records are stored in the current admin session
-                        and are not inserted into the database.
-
-                    </div>
-
-                <?php elseif ($selectedYear === $currentYear && empty($records)): ?>
-
-                    <div class="notice">
-
-                        No actual database records are available for
-                        <?= $selectedYear ?> yet.
-                        The year is still in progress, so no future sales are generated.
-
-                    </div>
-
-                <?php endif; ?>
-
-                <!-- SUMMARY CARDS -->
-                <section class="summary-cards">
-
-                    <div class="summary-card">
-
-                        <div class="summary-icon">💰</div>
-
-                        <div class="summary-info">
-
-                            <p>Total Sales (<?= $selectedYear ?>)</p>
-
-                            <h2>
-                                RM <?= number_format($totalSales, 2) ?>
-                            </h2>
-
-                        </div>
-
-                    </div>
-
-                    <div class="summary-card">
-
-                        <div class="summary-icon">🛒</div>
-
-                        <div class="summary-info">
-
-                            <p>Total Orders</p>
-
-                            <h2>
-                                <?= number_format($totalOrders) ?>
-                            </h2>
-
-                        </div>
-
-                    </div>
-
-                    <div class="summary-card">
-
-                        <div class="summary-icon">📊</div>
-
-                        <div class="summary-info">
-
-                            <p>Average Order Value</p>
-
-                            <h2>
-                                RM <?= number_format($averageOrder, 2) ?>
-                            </h2>
-
-                        </div>
-
-                    </div>
-
-                    <div class="summary-card">
-
-                        <div class="summary-icon">👥</div>
-
-                        <div class="summary-info">
-
-                            <p>Total Customers</p>
-
-                            <h2>
-                                <?= number_format($totalCustomers) ?>
-                            </h2>
-
-                        </div>
-
-                    </div>
-
-                </section>
-
-                <!-- SALES CHARTS -->
-                <section class="chart-grid">
-
-                    <!-- MONTHLY SALES REPORT -->
-                    <div class="chart-card">
-
-                        <div class="chart-heading">
-
-                            <div>
-
-                                <h2>Monthly Sales Report</h2>
-
-                                <p>
-                                    Monthly sales performance for <?= $selectedYear ?>.
-                                </p>
-
-                            </div>
-
-                            <span class="chart-label">
-                                <?= $selectedYear ?>
-                            </span>
-
-                        </div>
-
-                        <div class="monthly-chart-area">
-
-                            <div class="monthly-chart">
-
-                                <?php for (
-                                    $month = 1;
-                                    $month <= $monthsToDisplay;
-                                    $month++
-                                ): ?>
-
-                                    <?php
-
-                                    $sales = $monthlySales[$month];
-
-                                    $height = $maxMonthlySales > 0
-                                        ? ($sales / $maxMonthlySales) * 170
-                                        : 3;
-
-                                    ?>
-
-                                    <div class="month-column">
-
-                                        <span class="bar-value">
-
-                                            <?= $sales > 0
-                                                ? number_format($sales / 1000, 1) . 'k'
-                                                : '0'
-                                            ?>
-
-                                        </span>
-
-                                        <div class="month-bar"
-
-                                            style="height: <?= max(3, $height) ?>px;"
-
-                                            title="<?= e($months[$month]) ?>: RM <?= number_format($sales, 2) ?>">
-
-                                        </div>
-
-                                        <span class="month-label">
-                                            <?= e($months[$month]) ?>
-                                        </span>
-
-                                    </div>
-
-                                <?php endfor; ?>
-
-                            </div>
-
-                        </div>
-
-                        <div class="chart-footer">
-
-                            <span class="chart-legend">
-
-                                <span class="legend-dot"></span>
-
-                                Monthly Sales (RM)
-
-                            </span>
-
-                            <span>
-                                RM <?= number_format($totalSales, 2) ?>
-                            </span>
-
-                        </div>
-
-                    </div>
-
-                    <!-- YEARLY SALES REPORT -->
-                    <div class="chart-card">
-
-                        <div class="chart-heading">
-
-                            <div>
-
-                                <h2>Yearly Sales Report</h2>
-
-                                <p>
-                                    Annual sales comparison from 2023 to 2026.
-                                </p>
-
-                            </div>
-
-                            <span class="chart-label">
-                                4 Years
-                            </span>
-
-                        </div>
-
-                        <div class="yearly-chart-area">
-
-                            <div class="yearly-chart">
-
-                                <?php foreach ($yearlySales as $year => $sales): ?>
-
-                                    <?php
-
-                                    $height = $maxYearlySales > 0
-                                        ? ($sales / $maxYearlySales) * 170
-                                        : 3;
-
-                                    ?>
-
-                                    <div class="year-column">
-
-                                        <span class="year-value">
-
-                                            <?= $sales > 0
-                                                ? number_format($sales / 1000, 1) . 'k'
-                                                : '0'
-                                            ?>
-
-                                        </span>
-
-                                        <div class="year-bar"
-
-                                            style="height: <?= max(3, $height) ?>px;"
-
-                                            title="<?= $year ?>: RM <?= number_format($sales, 2) ?>">
-
-                                        </div>
-
-                                        <span class="year-label">
-                                            <?= $year ?>
-                                        </span>
-
-                                    </div>
-
-                                <?php endforeach; ?>
-
-                            </div>
-
-                        </div>
-
-                        <div class="chart-footer">
-
-                            <span class="chart-legend">
-
-                                <span class="legend-dot"></span>
-
-                                Yearly Sales (RM)
-
-                            </span>
-
-                            <span>2023 - 2026</span>
-
-                        </div>
-
-                    </div>
-
-                </section>
-
-                <!-- IMPORT AND EXPORT -->
-                <section class="records-panel">
-
-                    <div class="records-heading">
-
-                        <div>
-
-                            <h2>Sales Records</h2>
-
-                            <p>
-                                Order records for <?= $selectedYear ?>.
-                            </p>
-
-                        </div>
-
-                        <div class="action-buttons">
-
-                            <a class="export-button"
-
-                                href="?year=<?= $selectedYear ?>&export=csv">
-
-                                ↓ Export CSV
-
-                            </a>
-
-                        </div>
-
-                    </div>
-
-                    <!-- IMPORT CSV FORM -->
-                    <form method="POST"
-                        enctype="multipart/form-data"
-                        class="import-form">
-
-                        <label for="csv_file">
-                            Import Sales Records (CSV)
-                        </label>
-
-                        <input type="file"
-                            name="csv_file"
-                            id="csv_file"
-                            accept=".csv,text/csv"
-                            required>
-
-                        <input type="hidden"
-                            name="year"
-                            value="<?= $selectedYear ?>">
-
-                        <button type="submit"
-                            name="import_csv"
-                            class="import-button">
-
-                            ↑ Import CSV
-
-                        </button>
-
-                        <p class="import-help">
-
-                            Required CSV columns: Order ID, Customer Name,
-                            Order Date, Total Amount, Order Status.
-                            Date format: YYYY-MM-DD.
-                            Records must belong to <?= $selectedYear ?>.
-
-                        </p>
-
-                    </form>
-
-                    <!-- SALES RECORDS TABLE -->
-                    <div class="table-container">
-
-                        <table class="records-table">
-
-                            <thead>
-
-                                <tr>
-
-                                    <th>ORDER ID</th>
-
-                                    <th>CUSTOMER NAME</th>
-
-                                    <th>ORDER DATE</th>
-
-                                    <th>TOTAL AMOUNT</th>
-
-                                    <th>ORDER STATUS</th>
-
-                                </tr>
-
-                            </thead>
-
-                            <tbody>
-
-                                <?php if (!empty($records)): ?>
-
-                                    <?php foreach ($records as $record): ?>
-
-                                        <tr>
-
-                                            <td class="order-code">
-                                                <?= e($record['OrderID']) ?>
-                                            </td>
-
-                                            <td>
-                                                <?= e($record['Fullname'] ?? 'Customer') ?>
-                                            </td>
-
-                                            <td>
-
-                                                <?= e(
-                                                    date(
-                                                        'd M Y',
-                                                        strtotime($record['OrderDate'])
-                                                    )
-                                                ) ?>
-
-                                            </td>
-
-                                            <td class="amount">
-
-                                                RM <?= number_format(
-                                                        (float)$record['TotalAmount'],
-                                                        2
-                                                    ) ?>
-
-                                            </td>
-
-                                            <td>
-
-                                                <span class="status <?= e(statusClass($record['OrderStatus'])) ?>">
-
-                                                    <?= e($record['OrderStatus']) ?>
-
-                                                </span>
-
-                                            </td>
-
-                                        </tr>
-
-                                    <?php endforeach; ?>
-
-                                <?php else: ?>
-
-                                    <tr>
-
-                                        <td colspan="5" class="empty-records">
-
-                                            No sales records available for
-                                            <?= $selectedYear ?>.
-
-                                        </td>
-
-                                    </tr>
-
-                                <?php endif; ?>
-
-                            </tbody>
-
-                        </table>
-
-                    </div>
-
-                </section>
+                </div>
 
             </div>
 
-        </main>
+        </header>
 
-    </div>
+        <!-- PAGE CONTENT -->
+        <div class="content">
 
-    <!-- JAVASCRIPT -->
-    <script>
-        /* NOTIFICATION DROPDOWN */
+            <div class="page-header">
 
-        const notificationButton =
-            document.getElementById('notificationButton');
+                <div>
+                    <p class="eyebrow">BUSINESS PERFORMANCE</p>
+                    <h1>Reports & Export</h1>
+                    <p>Monitor sales performance and download business reports.</p>
+                </div>
 
-        const notificationDropdown =
-            document.getElementById('notificationDropdown');
+                <form method="GET">
+                    <select name="year"
+                            class="year-select"
+                            onchange="this.form.submit()">
 
-        const notificationDot =
-            document.getElementById('notificationDot');
+                        <?php foreach ($availableYears as $year): ?>
+                            <option value="<?= (int)$year ?>"
+                                <?= $selectedYear === $year ? 'selected' : '' ?>>
+                                Year <?= (int)$year ?>
+                            </option>
+                        <?php endforeach; ?>
 
-        const markAllRead =
-            document.getElementById('markAllRead');
+                    </select>
+                </form>
 
-        notificationButton.addEventListener('click', function(event) {
+            </div>
 
-            event.stopPropagation();
+            <?php if ($databaseError): ?>
+                <div class="database-message">
+                    Some database information could not be loaded.
+                    Please check your database connection and table structure.
+                </div>
+            <?php endif; ?>
 
-            notificationDropdown.classList.toggle('show');
+            <?php if ($successMessage): ?>
+                <div class="message success-message">
+                    <?= e($successMessage) ?>
+                </div>
+            <?php endif; ?>
 
+            <?php if ($errorMessage): ?>
+                <div class="message error-message">
+                    <?= e($errorMessage) ?>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($reportSource === 'demo'): ?>
+                <div class="demo-message">
+                    No database records were found for <?= (int)$selectedYear ?>.
+                    Sample demonstration data is displayed. Import a CSV file
+                    to display your own report records.
+                </div>
+            <?php elseif ($reportSource === 'imported'): ?>
+                <div class="demo-message">
+                    The report is currently displaying imported CSV records
+                    for <?= (int)$selectedYear ?>.
+                </div>
+            <?php endif; ?>
+
+            <span class="source-label">
+                DATA SOURCE: <?= e($sourceLabel) ?>
+            </span>
+
+            <!-- SUMMARY CARDS -->
+            <section class="summary-grid">
+
+                <div class="summary-card">
+                    <div class="summary-icon">₱</div>
+
+                    <div class="summary-info">
+                        <span>Total Sales</span>
+                        <strong>RM <?= number_format($totalSales, 2) ?></strong>
+                        <small>Sales recorded in <?= (int)$selectedYear ?></small>
+                    </div>
+                </div>
+
+                <div class="summary-card">
+                    <div class="summary-icon">▤</div>
+
+                    <div class="summary-info">
+                        <span>Total Orders</span>
+                        <strong><?= number_format($totalOrders) ?></strong>
+                        <small>Orders recorded this year</small>
+                    </div>
+                </div>
+
+                <div class="summary-card">
+                    <div class="summary-icon">✓</div>
+
+                    <div class="summary-info">
+                        <span>Completed Orders</span>
+                        <strong><?= number_format($completedOrders) ?></strong>
+                        <small>Successfully completed orders</small>
+                    </div>
+                </div>
+
+                <div class="summary-card">
+                    <div class="summary-icon">◷</div>
+
+                    <div class="summary-info">
+                        <span>Average Order Value</span>
+                        <strong>RM <?= number_format($averageOrderValue, 2) ?></strong>
+                        <small>Average sales per order</small>
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- CHARTS -->
+            <section class="report-grid">
+
+                <!-- MONTHLY SALES -->
+                <div class="report-panel">
+
+                    <div class="panel-heading">
+                        <div>
+                            <h2>Monthly Sales Overview</h2>
+                            <p>Sales performance for <?= (int)$selectedYear ?></p>
+                        </div>
+                    </div>
+
+                    <div class="monthly-chart">
+
+                        <?php foreach ($monthlySales as $month => $amount): ?>
+
+                            <?php
+                            $barHeight = ($amount / $maxMonthlySales) * 100;
+                            ?>
+
+                            <div class="month-column">
+
+                                <span class="month-value">
+                                    <?= $amount > 0
+                                        ? number_format($amount / 1000, 1) . 'k'
+                                        : '0' ?>
+                                </span>
+
+                                <div class="month-bar-area">
+
+                                    <div class="month-bar"
+                                         style="height: <?= max(2, $barHeight) ?>%;"
+                                         title="<?= e($monthNames[$month]) ?>: RM <?= number_format($amount, 2) ?>">
+                                    </div>
+
+                                </div>
+
+                                <span class="month-label">
+                                    <?= e($monthNames[$month]) ?>
+                                </span>
+
+                            </div>
+
+                        <?php endforeach; ?>
+
+                    </div>
+
+                </div>
+
+                <!-- YEARLY COMPARISON -->
+                <div class="report-panel">
+
+                    <div class="panel-heading">
+                        <div>
+                            <h2>Yearly Sales Comparison</h2>
+                            <p>Sales performance by year</p>
+                        </div>
+                    </div>
+
+                    <div class="yearly-list">
+
+                        <?php foreach ($yearlySales as $year => $amount): ?>
+
+                            <?php
+                            $yearBarWidth = ($amount / $maxYearlySales) * 100;
+                            ?>
+
+                            <div class="yearly-row <?= $year === $selectedYear ? 'current' : '' ?>">
+
+                                <div class="yearly-label">
+                                    <span>
+                                        <?= (int)$year ?>
+                                        <?= $year === $selectedYear ? '(Selected)' : '' ?>
+                                    </span>
+
+                                    <strong>
+                                        RM <?= number_format($amount, 2) ?>
+                                    </strong>
+                                </div>
+
+                                <div class="yearly-track">
+                                    <div class="yearly-fill"
+                                         style="width: <?= $yearBarWidth ?>%;">
+                                    </div>
+                                </div>
+
+                            </div>
+
+                        <?php endforeach; ?>
+
+                    </div>
+
+                </div>
+
+            </section>
+
+            <!-- SALES RECORDS -->
+            <section class="records-panel">
+
+                <div class="records-heading">
+
+                    <div>
+                        <h2>Sales Records</h2>
+                        <p>Order transactions for <?= (int)$selectedYear ?></p>
+                    </div>
+
+                    <input type="text"
+                           id="recordsSearch"
+                           class="records-search"
+                           placeholder="⌕ Search sales records..."
+                           onkeyup="filterRecords()">
+
+                </div>
+
+                <div class="table-container">
+
+                    <table id="recordsTable">
+
+                        <thead>
+                            <tr>
+                                <th>ORDER ID</th>
+                                <th>CUSTOMER NAME</th>
+                                <th>ORDER DATE</th>
+                                <th>TOTAL AMOUNT</th>
+                                <th>ORDER STATUS</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+
+                            <?php foreach ($records as $record): ?>
+
+                                <?php
+                                $status = strtolower(trim($record['OrderStatus'] ?? ''));
+
+                                if ($status === 'completed') {
+                                    $statusClass = 'status-completed';
+                                } elseif ($status === 'pending') {
+                                    $statusClass = 'status-pending';
+                                } elseif (
+                                    in_array(
+                                        $status,
+                                        ['in transit', 'transit', 'out for delivery', 'shipped'],
+                                        true
+                                    )
+                                ) {
+                                    $statusClass = 'status-transit';
+                                } elseif ($status === 'cancelled') {
+                                    $statusClass = 'status-cancelled';
+                                } else {
+                                    $statusClass = '';
+                                }
+                                ?>
+
+                                <tr>
+
+                                    <td class="order-code">
+                                        #<?= e($record['OrderID']) ?>
+                                    </td>
+
+                                    <td>
+                                        <?= e($record['Fullname'] ?? 'Unknown Customer') ?>
+                                    </td>
+
+                                    <td>
+                                        <?= e(date(
+                                            'd M Y',
+                                            strtotime($record['OrderDate'])
+                                        )) ?>
+                                    </td>
+
+                                    <td>
+                                        RM <?= number_format(
+                                            (float)$record['TotalAmount'],
+                                            2
+                                        ) ?>
+                                    </td>
+
+                                    <td>
+                                        <span class="status-badge <?= e($statusClass) ?>">
+                                            <?= e($record['OrderStatus']) ?>
+                                        </span>
+                                    </td>
+
+                                </tr>
+
+                            <?php endforeach; ?>
+
+                            <?php if (empty($records)): ?>
+                                <tr>
+                                    <td colspan="5" class="empty-message">
+                                        No sales records found for this year.
+                                    </td>
+                                </tr>
+                            <?php endif; ?>
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+            </section>
+
+            <!-- IMPORT AND EXPORT -->
+            <section class="export-panel">
+
+                <div class="export-heading">
+                    <h2>Import & Export Reports</h2>
+                    <p>Import sales records or download the selected year's report.</p>
+                </div>
+
+                <div class="export-actions">
+
+                    <!-- CSV IMPORT -->
+                    <form method="POST"
+                          enctype="multipart/form-data"
+                          class="import-form">
+
+                        <input type="hidden" name="action" value="import_csv">
+
+                        <input type="file"
+                               name="report_file"
+                               accept=".csv,text/csv"
+                               required>
+
+                        <button type="submit" class="secondary-button">
+                            ↑ Import CSV
+                        </button>
+
+                    </form>
+
+                    <!-- CSV EXPORT -->
+                    <a class="primary-button"
+                       href="reports.php?year=<?= (int)$selectedYear ?>&export=csv">
+                        ↓ Export CSV
+                    </a>
+
+                </div>
+
+                <p class="csv-note">
+                    CSV file headings required:
+                    Order ID, Customer Name, Order Date, Total Amount and Order Status.
+                    The Order Date format must be YYYY-MM-DD.
+                </p>
+
+            </section>
+
+        </div>
+
+    </main>
+
+</div>
+
+<script>
+/* =====================================
+   SALES RECORD SEARCH
+===================================== */
+function filterRecords() {
+
+    const search = document
+        .getElementById('recordsSearch')
+        .value.toLowerCase();
+
+    const rows = document.querySelectorAll('#recordsTable tbody tr');
+
+    rows.forEach(function(row) {
+        row.style.display = row.textContent
+            .toLowerCase()
+            .includes(search) ? '' : 'none';
+    });
+}
+
+/* =====================================
+   PAGE SEARCH SUGGESTIONS
+===================================== */
+const pageSearch = document.getElementById('pageSearch');
+const searchSuggestions = document.getElementById('searchSuggestions');
+
+const menuItems = Array.from(
+    document.querySelectorAll('#sidebarMenu a')
+);
+
+let selectedSuggestion = -1;
+
+function setSelectedSuggestion(index) {
+
+    const suggestions =
+        searchSuggestions.querySelectorAll('.search-suggestion');
+
+    suggestions.forEach(item => item.classList.remove('selected'));
+
+    if (index >= 0 && index < suggestions.length) {
+        selectedSuggestion = index;
+        suggestions[index].classList.add('selected');
+    }
+}
+
+function showSearchSuggestions() {
+
+    const query = pageSearch.value.trim().toLowerCase();
+
+    searchSuggestions.innerHTML = '';
+    selectedSuggestion = -1;
+
+    if (query === '') {
+        searchSuggestions.classList.remove('show');
+        return;
+    }
+
+    const matches = menuItems.filter(item =>
+        item.textContent.trim().toLowerCase().includes(query)
+    );
+
+    if (matches.length === 0) {
+        const noResult = document.createElement('div');
+        noResult.className = 'search-no-result';
+        noResult.textContent = 'No matching menu found.';
+
+        searchSuggestions.appendChild(noResult);
+        searchSuggestions.classList.add('show');
+        return;
+    }
+
+    matches.forEach((item, index) => {
+
+        const suggestion = document.createElement('div');
+        suggestion.className = 'search-suggestion';
+
+        const icon = document.createElement('span');
+        icon.className = 'suggestion-icon';
+        icon.textContent =
+            item.querySelector('.nav-icon').textContent;
+
+        const label = document.createElement('span');
+        label.textContent =
+            item.querySelector('span:not(.nav-icon)').textContent;
+
+        suggestion.appendChild(icon);
+        suggestion.appendChild(label);
+
+        suggestion.addEventListener('click', function() {
+            window.location.href = item.href;
         });
 
-        /* CLOSE NOTIFICATION WHEN CLICK OUTSIDE */
+        suggestion.addEventListener('mouseenter', function() {
+            setSelectedSuggestion(index);
+        });
 
-        document.addEventListener('click', function(event) {
+        searchSuggestions.appendChild(suggestion);
+    });
 
-            if (
-                !notificationDropdown.contains(event.target) &&
-                !notificationButton.contains(event.target)
-            ) {
+    searchSuggestions.classList.add('show');
+}
 
-                notificationDropdown.classList.remove('show');
+pageSearch.addEventListener('input', showSearchSuggestions);
+pageSearch.addEventListener('focus', showSearchSuggestions);
 
+pageSearch.addEventListener('keydown', function(event) {
+
+    const suggestions =
+        searchSuggestions.querySelectorAll('.search-suggestion');
+
+    if (event.key === 'ArrowDown') {
+        event.preventDefault();
+
+        if (suggestions.length > 0) {
+            setSelectedSuggestion(
+                Math.min(selectedSuggestion + 1, suggestions.length - 1)
+            );
+        }
+    }
+
+    if (event.key === 'ArrowUp') {
+        event.preventDefault();
+
+        if (suggestions.length > 0) {
+            setSelectedSuggestion(
+                Math.max(selectedSuggestion - 1, 0)
+            );
+        }
+    }
+
+    if (event.key === 'Enter') {
+        event.preventDefault();
+
+        if (selectedSuggestion >= 0 && suggestions[selectedSuggestion]) {
+            suggestions[selectedSuggestion].click();
+        } else if (suggestions.length > 0) {
+            suggestions[0].click();
+        }
+    }
+
+    if (event.key === 'Escape') {
+        pageSearch.value = '';
+        searchSuggestions.classList.remove('show');
+        selectedSuggestion = -1;
+    }
+});
+
+document.addEventListener('click', function(event) {
+    if (!event.target.closest('.topbar-search')) {
+        searchSuggestions.classList.remove('show');
+    }
+});
+
+/* =====================================
+   NOTIFICATION SYSTEM
+===================================== */
+const notificationButton =
+    document.getElementById('notificationButton');
+
+const notificationDropdown =
+    document.getElementById('notificationDropdown');
+
+const notificationDot =
+    document.getElementById('notificationDot');
+
+const markAllRead =
+    document.getElementById('markAllRead');
+
+const notificationCountLabel =
+    document.getElementById('notificationCountLabel');
+
+const notificationItems =
+    document.querySelectorAll('.notification-item');
+
+const notificationStorageKey =
+    'aquatrack_notifications_admin_<?= $adminID ?>';
+
+let readNotifications = [];
+
+try {
+    const savedNotifications =
+        localStorage.getItem(notificationStorageKey);
+
+    readNotifications = savedNotifications
+        ? JSON.parse(savedNotifications)
+        : [];
+
+    if (!Array.isArray(readNotifications)) {
+        readNotifications = [];
+    }
+
+} catch (error) {
+    readNotifications = [];
+}
+
+function isNotificationRead(id) {
+    return readNotifications.includes(id);
+}
+
+function saveReadNotifications() {
+    try {
+        localStorage.setItem(
+            notificationStorageKey,
+            JSON.stringify(readNotifications)
+        );
+    } catch (error) {
+        console.error('Unable to save notification status:', error);
+    }
+}
+
+function updateNotificationStatus() {
+
+    let unreadCount = 0;
+
+    notificationItems.forEach(item => {
+
+        const id = item.dataset.notificationId;
+
+        if (isNotificationRead(id)) {
+            item.classList.add('is-read');
+        } else {
+            item.classList.remove('is-read');
+            unreadCount++;
+        }
+
+    });
+
+    if (notificationCountLabel) {
+        notificationCountLabel.textContent =
+            'Notifications (' + unreadCount + ')';
+    }
+
+    if (notificationDot) {
+        notificationDot.style.display =
+            unreadCount > 0 ? 'block' : 'none';
+    }
+
+    if (markAllRead) {
+        markAllRead.textContent =
+            unreadCount > 0 ? 'Mark all as read' : 'All caught up';
+    }
+}
+
+/* OPEN NOTIFICATION DROPDOWN */
+notificationButton.addEventListener('click', function(event) {
+    event.stopPropagation();
+    notificationDropdown.classList.toggle('show');
+});
+
+/* CLOSE DROPDOWN WHEN CLICKING OUTSIDE */
+document.addEventListener('click', function(event) {
+
+    if (
+        !notificationDropdown.contains(event.target) &&
+        !notificationButton.contains(event.target)
+    ) {
+        notificationDropdown.classList.remove('show');
+    }
+
+});
+
+/* MARK INDIVIDUAL NOTIFICATION AS READ */
+notificationItems.forEach(item => {
+
+    item.addEventListener('click', function() {
+
+        const id = this.dataset.notificationId;
+
+        if (!isNotificationRead(id)) {
+            readNotifications.push(id);
+            saveReadNotifications();
+            updateNotificationStatus();
+        }
+
+    });
+
+});
+
+/* MARK ALL AS READ */
+if (markAllRead) {
+    markAllRead.addEventListener('click', function() {
+
+        notificationItems.forEach(item => {
+
+            const id = item.dataset.notificationId;
+
+            if (!isNotificationRead(id)) {
+                readNotifications.push(id);
             }
 
         });
 
-        /* MARK ALL NOTIFICATIONS AS READ */
+        saveReadNotifications();
+        updateNotificationStatus();
 
-        markAllRead.addEventListener('click', function() {
+    });
+}
 
-            document.querySelectorAll('.notification-item').forEach(function(item) {
+/* INITIALISE NOTIFICATIONS */
+updateNotificationStatus();
 
-                item.classList.remove('unread');
-
-                item.classList.add('read');
-
-            });
-
-            notificationDot.style.display = 'none';
-
-        });
-
-        /* SEARCH SALES TABLE */
-
-        const searchInput =
-            document.querySelector('.topbar-search input');
-
-        searchInput.addEventListener('input', function() {
-
-            const searchValue = this.value.toLowerCase();
-
-            document.querySelectorAll('.records-table tbody tr').forEach(function(row) {
-
-                row.style.display =
-                    row.textContent.toLowerCase().includes(searchValue) ?
-                    '' :
-                    'none';
-
-            });
-
-        });
-    </script>
+</script>
 
 </body>
-
 </html>

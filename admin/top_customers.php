@@ -1,7 +1,5 @@
 <?php
 session_start();
-
-/* DATABASE CONNECTION */
 require_once '../db_connect.php';
 
 /* ADMIN LOGIN CHECK */
@@ -14,1108 +12,1181 @@ if (
     exit();
 }
 
+$adminID = (int)$_SESSION['user_id'];
 $adminName = $_SESSION['user_name'] ?? 'AquaTrack Admin';
-
-/* CUSTOMER DATA */
-$customers = [
-    [
-        'name' => 'muhammad aiman',
-        'initial' => 'MA',
-        'orders' => 2,
-        'cartons' => 25,
-        'amount' => 850.00
-    ],
-    [
-        'name' => 'Raj Kumar',
-        'initial' => 'RK',
-        'orders' => 1,
-        'cartons' => 32,
-        'amount' => 720.00
-    ],
-    [
-        'name' => 'Lim Wei Jian',
-        'initial' => 'LW',
-        'orders' => 1,
-        'cartons' => 24,
-        'amount' => 560.00
-    ]
-];
-
-/* SORT CUSTOMER BY TOTAL ORDERS */
-usort($customers, function ($a, $b) {
-    return $b['orders'] <=> $a['orders'];
-});
-
-/* GET TOP 3 CUSTOMERS */
-$customers = array_slice($customers, 0, 3);
-
-/* MAXIMUM ORDERS FOR BAR CHART */
-$maxOrders = max(
-    array_column($customers, 'orders')
-);
-
-$maxOrders = max(1, $maxOrders);
-
-/* TOTAL CUSTOMER STATISTICS */
-$totalOrders = array_sum(
-    array_column($customers, 'orders')
-);
-
-$totalCartons = array_sum(
-    array_column($customers, 'cartons')
-);
-
-$totalPurchase = array_sum(
-    array_column($customers, 'amount')
-);
-
-/* RANKING COLOURS */
-function getRankClass($rank)
-{
-    if ($rank == 1) {
-        return 'gold';
-    }
-
-    if ($rank == 2) {
-        return 'silver';
-    }
-
-    return 'bronze';
-}
 
 /* SAFE OUTPUT */
 function e($value)
 {
-    return htmlspecialchars(
-        (string)$value,
-        ENT_QUOTES,
-        'UTF-8'
-    );
+    return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 }
+
+/* GET TOP 3 CUSTOMERS */
+$customers = [];
+$databaseError = '';
+
+$sql = "
+    SELECT
+        c.CustomerID,
+        c.Fullname,
+        COUNT(DISTINCT o.OrderID) AS TotalOrders,
+        COALESCE(SUM(od.Quantity), 0) AS TotalCartons,
+        COALESCE(SUM(o.TotalAmount), 0) AS TotalPurchase
+    FROM customer c
+    INNER JOIN `order` o
+        ON c.CustomerID = o.CustomerID
+    LEFT JOIN order_details od
+        ON o.OrderID = od.OrderID
+    GROUP BY c.CustomerID, c.Fullname
+    ORDER BY TotalOrders DESC, TotalPurchase DESC
+    LIMIT 3
+";
+
+$result = $conn->query($sql);
+
+if ($result) {
+    while ($row = $result->fetch_assoc()) {
+        $customers[] = $row;
+    }
+} else {
+    $databaseError = $conn->error;
+}
+
+/* STATISTICS */
+$totalOrders = 0;
+$totalCartons = 0;
+$totalPurchase = 0;
+$maxOrders = 1;
+
+foreach ($customers as $customer) {
+    $totalOrders += (int)$customer['TotalOrders'];
+    $totalCartons += (int)$customer['TotalCartons'];
+    $totalPurchase += (float)$customer['TotalPurchase'];
+
+    $maxOrders = max($maxOrders, (int)$customer['TotalOrders']);
+}
+
+/* RANK COLOUR */
+function getRankClass($rank)
+{
+    if ($rank === 1) return 'gold';
+    if ($rank === 2) return 'silver';
+    return 'bronze';
+}
+
+/* ADMIN INITIAL */
+$adminInitial = strtoupper(substr($adminName, 0, 2));
+
+/* NOTIFICATIONS */
+$notifications = [];
+
+$pendingCount = 0;
+$transitCount = 0;
+
+$pendingResult = $conn->query("
+    SELECT COUNT(*) AS total
+    FROM `order`
+    WHERE LOWER(TRIM(OrderStatus)) = 'pending'
+");
+
+if ($pendingResult) {
+    $pendingCount = (int)$pendingResult->fetch_assoc()['total'];
+}
+
+$transitResult = $conn->query("
+    SELECT COUNT(*) AS total
+    FROM `order`
+    WHERE LOWER(TRIM(OrderStatus))
+    IN ('in transit', 'transit', 'out for delivery', 'shipped')
+");
+
+if ($transitResult) {
+    $transitCount = (int)$transitResult->fetch_assoc()['total'];
+}
+
+$stockResult = $conn->query("
+    SELECT ProductName, StockQuantity
+    FROM product
+    WHERE StockQuantity <= 50
+    ORDER BY StockQuantity ASC
+    LIMIT 5
+");
+
+if ($transitCount > 0) {
+    $notifications[] = [
+        'id' => 'delivery',
+        'title' => 'Delivery Updates',
+        'message' => $transitCount . ' order(s) currently in transit.',
+        'icon' => '↗'
+    ];
+}
+
+if ($pendingCount > 0) {
+    $notifications[] = [
+        'id' => 'pending',
+        'title' => 'Pending Orders',
+        'message' => $pendingCount . ' order(s) waiting for processing.',
+        'icon' => '!'
+    ];
+}
+
+if ($stockResult) {
+    while ($row = $stockResult->fetch_assoc()) {
+        $notifications[] = [
+            'id' => 'stock_' . md5($row['ProductName']),
+            'title' => 'Low Stock Alert',
+            'message' => $row['ProductName'] .
+                ' has only ' . $row['StockQuantity'] . ' cartons left.',
+            'icon' => '!'
+        ];
+    }
+}
+
+$notificationCount = count($notifications);
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-
-    <meta charset="UTF-8">
-
-    <meta name="viewport"
-        content="width=device-width, initial-scale=1.0">
-
-    <title>AquaTrack | Top Customers</title>
-
-    <style>
-        /* GENERAL */
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: Arial, sans-serif;
-        }
-
-        body {
-            background: #f1f7fa;
-            color: #173e56;
-        }
-
-        a {
-            text-decoration: none;
-        }
-
-        /* MAIN LAYOUT */
-        .dashboard {
-            display: flex;
-            min-height: 100vh;
-        }
-
-        /* SIDEBAR */
-        .sidebar {
-            width: 205px;
-            min-width: 205px;
-            height: 100vh;
-            min-height: 100vh;
-            background: #073451;
-            color: white;
-            padding: 22px 15px;
-            display: flex;
-            flex-direction: column;
-            position: sticky;
-            top: 0;
-            flex-shrink: 0;
-        }
-
-        /* LOGO */
-        .logo {
-            display: flex;
-            align-items: center;
-            gap: 9px;
-            margin-bottom: 42px;
-        }
-
-        .logo-icon {
-            width: 38px;
-            height: 38px;
-            background: #078dcc;
-            border-radius: 10px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 21px;
-            flex-shrink: 0;
-        }
-
-        .logo-text h2 {
-            font-size: 11px;
-            letter-spacing: 1px;
-        }
-
-        .logo-text h2 span {
-            color: #38bdf0;
-        }
-
-        .logo-text p {
-            font-size: 6px;
-            letter-spacing: 1.2px;
-            color: #b6d8e8;
-            margin-top: 4px;
-        }
-
-        /* SIDEBAR LABEL */
-        .sidebar-label {
-            color: #8bb9ce;
-            font-size: 8px;
-            letter-spacing: 1px;
-            margin: 0 0 13px 5px;
-        }
-
-        /* SIDEBAR NAVIGATION */
-        .sidebar nav {
-            display: flex;
-            flex-direction: column;
-            gap: 5px;
-        }
-
-        .sidebar nav a {
-            color: #d0e2eb;
-            padding: 11px 10px;
-            border-radius: 7px;
-            font-size: 11px;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            transition: .2s;
-        }
-
-        .sidebar nav a:hover,
-        .sidebar nav a.active {
-            background: #124d70;
-            color: white;
-        }
-
-        .sidebar nav a.active {
-            border-left: 3px solid #18b9eb;
-        }
-
-        .nav-icon {
-            width: 15px;
-            text-align: center;
-            font-size: 14px;
-            flex-shrink: 0;
-        }
-
-        /* SIDEBAR BOTTOM */
-        .sidebar-bottom {
-            margin-top: auto;
-            padding-top: 14px;
-            width: 100%;
-        }
-
-        .support-card {
-            background: #104765;
-            border-radius: 9px;
-            padding: 12px;
-            margin-bottom: 15px;
-        }
-
-        .support-icon {
-            color: #91def5;
-            font-size: 14px;
-            margin-bottom: 8px;
-        }
-
-        .support-card h4 {
-            font-size: 9px;
-            margin-bottom: 5px;
-        }
-
-        .support-card p {
-            font-size: 8px;
-            color: #b7d1df;
-            line-height: 1.5;
-        }
-
-        .support-card a {
-            display: inline-block;
-            color: #8dddf5;
-            font-size: 8px;
-            margin-top: 8px;
-        }
-
-        .logout-link {
-            display: block;
-            color: #c8dce6;
-            font-size: 10px;
-            padding: 8px 6px;
-        }
-
-        .logout-link:hover {
-            background: #124d70;
-            border-radius: 7px;
-        }
-
-        /* MAIN CONTENT */
-        .main-content {
-            flex: 1;
-            min-width: 0;
-        }
-
-        /* TOPBAR */
-        .topbar {
-            height: 60px;
-            background: white;
-            border-bottom: 1px solid #e7eef2;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 0 25px;
-        }
-
-        .topbar-search {
-            display: flex;
-            align-items: center;
-            gap: 9px;
-            color: #91a4af;
-        }
-
-        .topbar-search input {
-            width: 200px;
-            border: none;
-            outline: none;
-            font-size: 10px;
-        }
-
-        .topbar-right {
-            display: flex;
-            align-items: center;
-            gap: 17px;
-        }
-
-        /* NOTIFICATION */
-        .notification-wrapper {
-            position: relative;
-        }
-
-        .notification-button {
-            border: none;
-            background: transparent;
-            color: #8299a7;
-            cursor: pointer;
-            position: relative;
-            padding: 5px;
-        }
-
-        .notification-button svg {
-            width: 20px;
-            height: 20px;
-        }
-
-        .notification-dot {
-            position: absolute;
-            top: 3px;
-            right: 2px;
-            width: 8px;
-            height: 8px;
-            background: #078dcc;
-            border-radius: 50%;
-            border: 1px solid white;
-        }
-
-        .notification-dropdown {
-            display: none;
-            position: absolute;
-            top: 39px;
-            right: -15px;
-            width: 425px;
-            max-width: calc(100vw - 35px);
-            background: white;
-            border: 1px solid #e7eef2;
-            border-radius: 12px;
-            box-shadow: 0 8px 30px rgba(30, 60, 80, .12);
-            z-index: 999;
-            overflow: hidden;
-        }
-
-        .notification-dropdown.show {
-            display: block;
-        }
-
-        .notification-header {
-            height: 60px;
-            padding: 0 20px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            border-bottom: 1px solid #edf1f3;
-        }
-
-        .notification-header strong {
-            font-size: 16px;
-        }
-
-        .notification-header button {
-            border: none;
-            background: transparent;
-            color: #078dcc;
-            font-size: 11px;
-            cursor: pointer;
-        }
-
-        .notification-item {
-            min-height: 92px;
-            padding: 18px 20px;
-            display: flex;
-            align-items: flex-start;
-            gap: 14px;
-            border-bottom: 1px solid #edf1f3;
-        }
-
-        .notification-circle {
-            width: 46px;
-            height: 46px;
-            min-width: 46px;
-            background: #e5f6fb;
-            color: #078dcc;
-            border-radius: 50%;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            font-size: 23px;
-        }
-
-        .notification-content {
-            flex: 1;
-            padding-top: 3px;
-        }
-
-        .notification-content strong {
-            font-size: 13px;
-        }
-
-        .notification-content p {
-            font-size: 12px;
-            color: #8299a7;
-            margin-top: 7px;
-        }
-
-        .notification-content small {
-            display: block;
-            font-size: 10px;
-            color: #a0adb4;
-            margin-top: 7px;
-        }
-
-        .unread-dot {
-            width: 7px;
-            height: 7px;
-            background: #078dcc;
-            border-radius: 50%;
-            margin-top: 8px;
-        }
-
-        .notification-item.read {
-            opacity: .65;
-        }
-
-        .notification-item.read .unread-dot {
-            display: none;
-        }
-
-        .notification-footer {
-            padding: 13px 20px;
-            text-align: center;
-            background: #fafcfd;
-            color: #91a4af;
-            font-size: 10px;
-        }
-
-        /* ADMIN PROFILE */
-        .admin-profile {
-            display: flex;
-            align-items: center;
-            gap: 9px;
-        }
-
-        .admin-avatar {
-            width: 36px;
-            height: 36px;
-            border-radius: 10px;
-            background: #e2f5fa;
-            color: #078bc4;
-            border: 1px solid #c7e3ec;
-            display: grid;
-            place-items: center;
-            font-size: 12px;
-            font-weight: bold;
-        }
-
-        .admin-details strong {
-            display: block;
-            font-size: 10px;
-        }
-
-        .admin-details span {
-            font-size: 8px;
-            color: #91a4af;
-        }
-
-        /* PAGE CONTENT */
-        .content {
-            padding: 25px 28px;
-            max-width: 1500px;
-            margin: auto;
-        }
-
-        .page-header {
-            margin-bottom: 22px;
-        }
-
-        .eyebrow {
-            color: #078dcc;
-            font-size: 9px;
-            font-weight: bold;
-            letter-spacing: 1.5px;
-            margin-bottom: 10px;
-        }
-
-        .page-header h1 {
-            font-size: 21px;
-            font-weight: 500;
-            margin-bottom: 7px;
-        }
-
-        .page-header p {
-            font-size: 10px;
-            color: #8299a7;
-        }
-
-        /* LEADERBOARD CARD */
-        .leaderboard-card {
-            background: white;
-            border: 1px solid #e4edf1;
-            border-radius: 14px;
-            padding: 22px;
-            width: 100%;
-            max-width: 750px;
-            margin: 0 auto;
-            box-shadow: 0 5px 20px rgba(30, 60, 80, .035);
-        }
-
-        .leaderboard-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 20px;
-        }
-
-        .leaderboard-header h2 {
-            font-size: 14px;
-            font-weight: 500;
-            margin-bottom: 5px;
-        }
-
-        .leaderboard-header p {
-            font-size: 9px;
-            color: #91a4af;
-        }
-
-        .top-badge {
-            background: #e5f6fb;
-            color: #078dcc;
-            padding: 7px 12px;
-            border-radius: 15px;
-            font-size: 8px;
-        }
-
-        /* CUSTOMER RANKING */
-        .customer-list {
-            display: flex;
-            flex-direction: column;
-            gap: 9px;
-            margin-bottom: 22px;
-        }
-
-        .customer-rank {
-            display: flex;
-            align-items: center;
-            min-height: 49px;
-            padding: 8px 12px;
-            border: 1px solid #edf0f2;
-            border-radius: 9px;
-            gap: 12px;
-            background: white;
-        }
-
-        .customer-rank.first {
-            background: #fffdf3;
-            border-color: #eee7c6;
-        }
-
-        .rank-number {
-            width: 20px;
-            height: 20px;
-            min-width: 20px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 9px;
-            font-weight: bold;
-        }
-
-        .gold {
-            background: #f8df8c;
-            color: #94700b;
-        }
-
-        .silver {
-            background: #e7ebee;
-            color: #667985;
-        }
-
-        .bronze {
-            background: #eac09b;
-            color: #98602d;
-        }
-
-        .customer-avatar {
-            width: 30px;
-            height: 30px;
-            min-width: 30px;
-            background: #e3f5fa;
-            color: #1687a8;
-            border-radius: 7px;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            font-size: 9px;
-            font-weight: bold;
-        }
-
-        .customer-details {
-            flex: 1;
-            min-width: 0;
-        }
-
-        .customer-details strong {
-            display: block;
-            font-size: 9px;
-            color: #263d4a;
-            margin-bottom: 4px;
-        }
-
-        .customer-details span {
-            display: block;
-            font-size: 7px;
-            color: #9ba9af;
-        }
-
-        .order-count {
-            font-size: 9px;
-            color: #263d4a;
-            white-space: nowrap;
-        }
-
-        /* BAR CHART */
-        .chart-section {
-            margin: 5px 0 24px;
-        }
-
-        .bar-row {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            margin-bottom: 8px;
-        }
-
-        .bar-name {
-            width: 54px;
-            min-width: 54px;
-            font-size: 8px;
-            color: #8799a2;
-        }
-
-        .bar-track {
-            flex: 1;
-            height: 6px;
-            background: #edf0f1;
-            border-radius: 10px;
-            overflow: hidden;
-        }
-
-        .bar-fill {
-            height: 100%;
-            background: #168eb4;
-            border-radius: 10px;
-            transition: width .5s ease;
-        }
-
-        .bar-number {
-            width: 12px;
-            text-align: right;
-            font-size: 8px;
-            color: #607580;
-        }
-
-        /* TABLE */
-        .customer-table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        .customer-table th {
-            text-align: left;
-            font-size: 7px;
-            color: #8999a0;
-            font-weight: 500;
-            padding: 13px 7px;
-            border-bottom: 1px solid #edf0f2;
-            white-space: nowrap;
-        }
-
-        .customer-table td {
-            padding: 15px 7px;
-            font-size: 9px;
-            color: #304650;
-            border-bottom: 1px solid #edf0f2;
-        }
-
-        .customer-table tr:last-child td {
-            border-bottom: none;
-        }
-
-        .table-rank {
-            width: 20px;
-            height: 20px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            border-radius: 50%;
-            font-size: 8px;
-        }
-
-        .table-name {
-            font-weight: bold;
-        }
-
-        .table-amount {
-            white-space: nowrap;
-        }
-
-        /* RESPONSIVE */
-        @media (max-width: 900px) {
-
-            .content {
-                padding: 20px 15px;
-            }
-
-        }
-
-        @media (max-width: 700px) {
-
-            .sidebar {
-                width: 65px;
-                min-width: 65px;
-                padding: 15px 8px;
-            }
-
-            .logo {
-                justify-content: center;
-            }
-
-            .logo-text,
-            .sidebar-label,
-            .sidebar nav a span:not(.nav-icon),
-            .support-card,
-            .logout-link {
-                display: none;
-            }
-
-            .sidebar nav a {
-                justify-content: center;
-                padding: 12px 5px;
-            }
-
-            .topbar {
-                padding: 0 12px;
-            }
-
-            .topbar-search input {
-                width: 100px;
-            }
-
-            .admin-details {
-                display: none;
-            }
-
-            .content {
-                padding: 18px 13px;
-            }
-
-            .leaderboard-card {
-                padding: 15px;
-            }
-
-            .notification-dropdown {
-                width: min(425px, calc(100vw - 85px));
-                right: -65px;
-            }
-
-        }
-
-        @media (max-width: 450px) {
-
-            .customer-table th {
-                font-size: 6px;
-                padding: 10px 4px;
-            }
-
-            .customer-table td {
-                font-size: 8px;
-                padding: 12px 4px;
-            }
-
-            .customer-rank {
-                gap: 7px;
-                padding: 8px;
-            }
-
-            .leaderboard-header h2 {
-                font-size: 12px;
-            }
-
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AquaTrack | Top Customers</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: Arial, sans-serif;
+}
+
+body {
+    background: #f3f8fb;
+    color: #17384e;
+}
+
+a {
+    text-decoration: none;
+}
+
+.dashboard {
+    display: flex;
+    min-height: 100vh;
+}
+
+/* SIDEBAR */
+.sidebar {
+    width: 205px;
+    min-width: 205px;
+    min-height: 100vh;
+    background: #073451;
+    color: white;
+    padding: 22px 15px;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+}
+
+.logo {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 42px;
+}
+
+.logo-icon {
+    width: 38px;
+    height: 38px;
+    background: #078dcc;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 21px;
+    flex-shrink: 0;
+}
+
+.logo-text h2 {
+    font-size: 11px;
+    letter-spacing: 1px;
+}
+
+.logo-text h2 span {
+    color: #38bdf0;
+}
+
+.logo-text p {
+    font-size: 6px;
+    letter-spacing: 1.2px;
+    color: #b6d8e8;
+    margin-top: 4px;
+}
+
+.sidebar-label {
+    color: #8bb9ce;
+    font-size: 8px;
+    letter-spacing: 1px;
+    margin: 0 0 13px 5px;
+}
+
+.sidebar nav {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.sidebar nav a {
+    color: #d0e2eb;
+    padding: 11px 10px;
+    border-radius: 7px;
+    font-size: 11px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: .2s;
+}
+
+.sidebar nav a:hover,
+.sidebar nav a.active {
+    background: #124d70;
+    color: white;
+}
+
+.sidebar nav a.active {
+    border-left: 3px solid #18b9eb;
+}
+
+.nav-icon {
+    width: 15px;
+    text-align: center;
+    font-size: 14px;
+    flex-shrink: 0;
+}
+
+.sidebar-bottom {
+    margin-top: auto;
+    width: 100%;
+    transform: translateY(-15px);
+    padding-bottom: 20px;
+}
+
+.logout-link {
+    display: block;
+    color: #c8dce6;
+    font-size: 12px;
+    padding: 8px 6px;
+}
+
+.logout-link:hover {
+    background: #124d70;
+    border-radius: 7px;
+}
+
+/* MAIN */
+.main-content {
+    flex: 1;
+    min-width: 0;
+}
+
+/* TOPBAR */
+.topbar {
+    height: 60px;
+    background: white;
+    border-bottom: 1px solid #e7eef2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 25px;
+}
+
+.topbar-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: #91a4af;
+}
+
+.topbar-search input {
+    width: 200px;
+    border: none;
+    outline: none;
+    font-size: 10px;
+}
+
+.search-suggestions {
+    display: none;
+    position: absolute;
+    top: calc(100% + 16px);
+    left: 0;
+    width: 280px;
+    max-width: calc(100vw - 30px);
+    background: white;
+    border: 1px solid #e4edf1;
+    border-radius: 10px;
+    box-shadow: 0 8px 25px rgba(30,60,80,.12);
+    z-index: 1500;
+    overflow: hidden;
+}
+
+.search-suggestions.show {
+    display: block;
+}
+
+.search-suggestions a {
+    display: block;
+    padding: 11px 13px;
+    color: #17384e;
+    font-size: 11px;
+}
+
+.search-suggestions a:hover,
+.search-suggestions a.selected {
+    background: #eaf6fb;
+    color: #078dcc;
+}
+
+.topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 17px;
+}
+
+/* NOTIFICATIONS */
+.notification-wrapper {
+    position: relative;
+}
+
+.notification-button {
+    border: none;
+    background: transparent;
+    color: #8299a7;
+    cursor: pointer;
+    position: relative;
+    padding: 5px;
+}
+
+.notification-button svg {
+    width: 20px;
+    height: 20px;
+}
+
+.notification-dot {
+    position: absolute;
+    top: 3px;
+    right: 2px;
+    width: 8px;
+    height: 8px;
+    background: #078dcc;
+    border-radius: 50%;
+    border: 1px solid white;
+}
+
+.notification-dropdown {
+    display: none;
+    position: absolute;
+    top: 39px;
+    right: -15px;
+    width: 380px;
+    max-width: calc(100vw - 30px);
+    background: white;
+    border: 1px solid #e7eef2;
+    border-radius: 12px;
+    box-shadow: 0 8px 30px rgba(30,60,80,.12);
+    z-index: 1000;
+    overflow: hidden;
+}
+
+.notification-dropdown.show {
+    display: block;
+}
+
+.notification-header {
+    min-height: 55px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid #edf1f3;
+}
+
+.notification-header strong {
+    font-size: 13px;
+}
+
+.notification-header button {
+    border: none;
+    background: transparent;
+    color: #078dcc;
+    font-size: 10px;
+    cursor: pointer;
+}
+
+.notification-header button:hover {
+    text-decoration: underline;
+}
+
+.notification-item {
+    padding: 13px 15px;
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    border-bottom: 1px solid #edf1f3;
+    cursor: pointer;
+    transition: background .2s;
+}
+
+.notification-item:hover {
+    background: #f7fbfd;
+}
+
+.notification-circle {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    background: #e5f6fb;
+    color: #078dcc;
+    border-radius: 50%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 15px;
+}
+
+.notification-content {
+    flex: 1;
+    min-width: 0;
+}
+
+.notification-content strong {
+    font-size: 11px;
+}
+
+.notification-content p {
+    font-size: 10px;
+    color: #8299a7;
+    margin-top: 5px;
+    line-height: 1.5;
+}
+
+.notification-item.read {
+    opacity: .55;
+}
+
+.unread-dot {
+    width: 7px;
+    height: 7px;
+    min-width: 7px;
+    background: #078dcc;
+    border-radius: 50%;
+    margin-top: 5px;
+}
+
+.notification-item.read .unread-dot {
+    display: none;
+}
+
+.notification-footer {
+    padding: 12px;
+    text-align: center;
+    background: #fafcfd;
+    color: #91a4af;
+    font-size: 9px;
+}
+
+.notification-empty {
+    padding: 25px 15px;
+    text-align: center;
+}
+
+.notification-empty .notification-circle {
+    margin: 0 auto 10px;
+}
+
+.notification-empty strong {
+    font-size: 11px;
+}
+
+.notification-empty p {
+    color: #8299a7;
+    font-size: 10px;
+    margin-top: 5px;
+}
+
+/* ADMIN PROFILE */
+.admin-profile {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+.admin-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: #e2f5fa;
+    color: #078bc4;
+    border: 1px solid #c7e3ec;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+.admin-details strong {
+    display: block;
+    font-size: 10px;
+}
+
+.admin-details span {
+    font-size: 8px;
+    color: #91a4af;
+}
+
+/* CONTENT */
+.content {
+    padding: 25px 28px;
+    max-width: 1400px;
+    margin: auto;
+}
+
+.page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 22px;
+}
+
+.eyebrow {
+    color: #078dcc;
+    font-size: 9px;
+    font-weight: bold;
+    letter-spacing: 1.5px;
+    margin-bottom: 10px;
+}
+
+.page-header h1 {
+    font-size: 21px;
+    font-weight: 500;
+    margin-bottom: 7px;
+}
+
+.page-header p {
+    font-size: 10px;
+    color: #8299a7;
+}
+
+/* LEADERBOARD */
+.leaderboard-card {
+    background: white;
+    border: 1px solid #e4edf1;
+    border-radius: 12px;
+    padding: 22px;
+    width: 100%;
+    max-width: 850px;
+    margin: 0 auto;
+}
+
+.leaderboard-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+}
+
+.leaderboard-header h2 {
+    font-size: 14px;
+    font-weight: 500;
+    margin-bottom: 5px;
+}
+
+.leaderboard-header p {
+    font-size: 9px;
+    color: #91a4af;
+}
+
+.top-badge {
+    background: #e5f6fb;
+    color: #078dcc;
+    padding: 7px 12px;
+    border-radius: 15px;
+    font-size: 8px;
+}
+
+.customer-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-bottom: 22px;
+}
+
+.customer-rank {
+    display: flex;
+    align-items: center;
+    min-height: 49px;
+    padding: 8px 12px;
+    border: 1px solid #edf0f2;
+    border-radius: 9px;
+    gap: 12px;
+    background: white;
+}
+
+.customer-rank.first {
+    background: #fffdf3;
+    border-color: #eee7c6;
+}
+
+.rank-number {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    font-weight: bold;
+}
+
+.gold {
+    background: #f8df8c;
+    color: #94700b;
+}
+
+.silver {
+    background: #e7ebee;
+    color: #667985;
+}
+
+.bronze {
+    background: #eac09b;
+    color: #98602d;
+}
+
+.customer-avatar {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    background: #e3f5fa;
+    color: #1687a8;
+    border-radius: 7px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 9px;
+    font-weight: bold;
+}
+
+.customer-details {
+    flex: 1;
+    min-width: 0;
+}
+
+.customer-details strong {
+    display: block;
+    font-size: 10px;
+    color: #263d4a;
+    margin-bottom: 4px;
+}
+
+.customer-details span {
+    display: block;
+    font-size: 8px;
+    color: #9ba9af;
+}
+
+.order-count {
+    font-size: 10px;
+    color: #263d4a;
+    white-space: nowrap;
+}
+
+/* CHART */
+.chart-section {
+    margin: 5px 0 24px;
+}
+
+.bar-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.bar-name {
+    width: 90px;
+    min-width: 90px;
+    font-size: 9px;
+    color: #8799a2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bar-track {
+    flex: 1;
+    height: 7px;
+    background: #edf0f1;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.bar-fill {
+    height: 100%;
+    background: #168eb4;
+    border-radius: 10px;
+    transition: width .5s ease;
+}
+
+.bar-number {
+    width: 25px;
+    text-align: right;
+    font-size: 9px;
+    color: #607580;
+}
+
+/* TABLE */
+.table-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    gap: 10px;
+}
+
+.table-heading h3 {
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.table-search {
+    width: 190px;
+    padding: 9px 11px;
+    border: 1px solid #e4edf1;
+    border-radius: 7px;
+    outline: none;
+    font-size: 10px;
+}
+
+.table-search:focus {
+    border-color: #078dcc;
+}
+
+.table-wrapper {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.customer-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 600px;
+}
+
+.customer-table th {
+    text-align: left;
+    font-size: 8px;
+    color: #8999a0;
+    font-weight: 500;
+    padding: 13px 8px;
+    border-bottom: 1px solid #edf0f2;
+    white-space: nowrap;
+}
+
+.customer-table td {
+    padding: 15px 8px;
+    font-size: 10px;
+    color: #304650;
+    border-bottom: 1px solid #edf0f2;
+}
+
+.customer-table tr:last-child td {
+    border-bottom: none;
+}
+
+.table-rank {
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    font-size: 8px;
+}
+
+.table-name {
+    font-weight: bold;
+}
+
+.table-amount {
+    white-space: nowrap;
+}
+
+.empty-state {
+    text-align: center;
+    padding: 30px 10px;
+    color: #8299a7;
+    font-size: 11px;
+}
+
+.database-error {
+    background: #fff1f0;
+    color: #b42318;
+    border: 1px solid #f5c2c0;
+    border-radius: 8px;
+    padding: 12px;
+    font-size: 11px;
+    margin-bottom: 15px;
+}
+
+/* RESPONSIVE */
+@media (max-width: 950px) {
+    .content {
+        padding: 20px 15px;
+    }
+}
+
+@media (max-width: 600px) {
+    .sidebar {
+        width: 65px;
+        min-width: 65px;
+        padding: 15px 8px;
+    }
+
+    .logo {
+        justify-content: center;
+    }
+
+    .logo-text,
+    .sidebar-label,
+    .sidebar nav a span:not(.nav-icon),
+    .logout-link span:not(.logout-icon) {
+        display: none;
+    }
+
+    .sidebar nav a {
+        justify-content: center;
+        padding: 12px 5px;
+    }
+
+    .topbar {
+        padding: 0 12px;
+    }
+
+    .topbar-search input {
+        width: 100px;
+    }
+
+    .admin-details {
+        display: none;
+    }
+
+    .content {
+        padding: 15px;
+    }
+
+    .leaderboard-card {
+        padding: 15px;
+    }
+
+    .notification-dropdown {
+        width: min(380px, calc(100vw - 85px));
+        right: -65px;
+    }
+}
+
+@media (max-width: 450px) {
+    .table-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .table-search {
+        width: 100%;
+    }
+
+    .leaderboard-header h2 {
+        font-size: 12px;
+    }
+
+    .top-badge {
+        padding: 6px 8px;
+        font-size: 7px;
+    }
+
+    .customer-rank {
+        gap: 7px;
+        padding: 8px;
+    }
+}
+</style>
 </head>
 
 <body>
 
-    <div class="dashboard">
+<div class="dashboard">
 
-        <!-- SIDEBAR -->
-        <aside class="sidebar">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
 
-            <div class="logo">
+        <div class="logo">
+            <div class="logo-icon">💧</div>
+            <div class="logo-text">
+                <h2><span>AQUA</span>TRACK</h2>
+                <p>SUPPLY & DELIVERY</p>
+            </div>
+        </div>
 
-                <div class="logo-icon">💧</div>
+        <p class="sidebar-label">ADMIN PORTAL</p>
 
-                <div class="logo-text">
+        <nav id="sidebarMenu">
+            <a href="admin_dashboard.php">
+                <span class="nav-icon">▦</span>
+                <span>Dashboard</span>
+            </a>
 
-                    <h2><span>AQUA</span>TRACK</h2>
+            <a href="manage_stock.php">
+                <span class="nav-icon">▣</span>
+                <span>Manage Stock</span>
+            </a>
 
-                    <p>SUPPLY & DELIVERY</p>
+            <a href="manage_orders.php">
+                <span class="nav-icon">⬡</span>
+                <span>Order Management</span>
+            </a>
 
-                </div>
+            <a href="delivery_tracking.php">
+                <span class="nav-icon">♧</span>
+                <span>Delivery Tracking</span>
+            </a>
 
+            <a href="reports.php">
+                <span class="nav-icon">▤</span>
+                <span>Reports & Export</span>
+            </a>
+
+            <a href="top_customers.php" class="active">
+                <span class="nav-icon">♙</span>
+                <span>Top Customers</span>
+            </a>
+        </nav>
+
+        <div class="sidebar-bottom">
+            <a href="../logout.php"
+               class="logout-link"
+               onclick="return confirm('Are you sure you want to log out?')">
+                <span class="logout-icon">↪</span>
+                <span>Logout</span>
+            </a>
+        </div>
+
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+
+        <!-- TOPBAR -->
+        <header class="topbar">
+
+            <div class="topbar-search">
+                <span>⌕</span>
+                <input type="text"
+                       id="pageSearch"
+                       placeholder="Search page..."
+                       autocomplete="off">
+
+                <div class="search-suggestions" id="searchSuggestions"></div>
             </div>
 
-            <p class="sidebar-label">ADMIN PORTAL</p>
+            <div class="topbar-right">
 
-            <nav>
+                <!-- NOTIFICATIONS -->
+                <div class="notification-wrapper">
 
-                <a href="admin_dashboard.php">
-                    <span class="nav-icon">▦</span>
-                    <span>Dashboard</span>
-                </a>
-
-                <a href="manage_stock.php">
-                    <span class="nav-icon">▣</span>
-                    <span>Manage Stock</span>
-                </a>
-
-                <a href="manage_orders.php">
-                    <span class="nav-icon">⬡</span>
-                    <span>Order Management</span>
-                </a>
-
-                <a href="delivery_tracking.php">
-                    <span class="nav-icon">♧</span>
-                    <span>Delivery Tracking</span>
-                </a>
-
-                <a href="reports.php">
-                    <span class="nav-icon">▤</span>
-                    <span>Reports & Export</span>
-                </a>
-
-                <a href="top_customers.php" class="active">
-                    <span class="nav-icon">♙</span>
-                    <span>Top Customers</span>
-                </a>
-
-            </nav>
-
-            <div class="sidebar-bottom">
-
-                <div class="support-card">
-
-                    <div class="support-icon">▣</div>
-
-                    <h4>Need assistance?</h4>
-
-                    <p>Our support team is here.</p>
-
-                    <a href="support.php">Get help →</a>
-
-                </div>
-
-                <a href="../logout.php" class="logout-link"
-                    onclick="return confirm('Are you sure you want to log out?')">
-                    ↪ &nbsp; Logout
-                </a>
-
-            </div>
-
-        </aside>
-
-        <!-- MAIN CONTENT -->
-        <main class="main-content">
-
-            <!-- TOPBAR -->
-            <header class="topbar">
-
-                <div class="topbar-search">
-
-                    <span>⌕</span>
-
-                    <input type="text"
-                        id="searchInput"
-                        placeholder="Search page...">
-
-                </div>
-
-                <div class="topbar-right">
-
-                    <!-- NOTIFICATION BELL -->
-                    <div class="notification-wrapper">
-
-                        <button type="button"
+                    <button type="button"
                             class="notification-button"
                             id="notificationButton"
-                            title="Notifications">
+                            title="Notifications"
+                            aria-label="Open notifications">
 
-                            <svg viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                stroke-width="1.8"
-                                stroke-linecap="round"
-                                stroke-linejoin="round">
+                        <svg viewBox="0 0 24 24"
+                             fill="none"
+                             stroke="currentColor"
+                             stroke-width="1.8"
+                             stroke-linecap="round"
+                             stroke-linejoin="round">
+                            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+                            <path d="M10 21h4"></path>
+                        </svg>
 
-                                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+                        <span class="notification-dot"
+                              id="notificationDot"
+                              style="<?= $notificationCount > 0 ? '' : 'display:none;' ?>">
+                        </span>
 
-                                <path d="M10 21h4"></path>
+                    </button>
 
-                            </svg>
+                    <div class="notification-dropdown"
+                         id="notificationDropdown">
 
-                            <span class="notification-dot"
-                                id="notificationDot"></span>
+                        <div class="notification-header">
+                            <strong>Notifications</strong>
 
-                        </button>
+                            <button type="button" id="markAllRead">
+                                Mark all as read
+                            </button>
+                        </div>
 
-                        <!-- NOTIFICATION DROPDOWN -->
-                        <div class="notification-dropdown"
-                            id="notificationDropdown">
+                        <div id="notificationList">
 
-                            <div class="notification-header">
+                            <?php if (empty($notifications)): ?>
 
-                                <strong>Notifications</strong>
-
-                                <button type="button"
-                                    id="markAllRead">
-
-                                    Mark all as read
-
-                                </button>
-
-                            </div>
-
-                            <div class="notification-item unread">
-
-                                <div class="notification-circle">
-                                    ✓
+                                <div class="notification-empty">
+                                    <div class="notification-circle">✓</div>
+                                    <strong>All caught up</strong>
+                                    <p>No new notifications.</p>
                                 </div>
 
-                                <div class="notification-content">
+                            <?php else: ?>
 
-                                    <strong>Customer insights</strong>
+                                <?php foreach ($notifications as $notification): ?>
 
-                                    <p>
-                                        Top customer ranking is available.
-                                    </p>
+                                    <div class="notification-item unread"
+                                         data-notification="<?= e($notification['id']) ?>">
 
-                                    <small>Recent update</small>
+                                        <div class="notification-circle">
+                                            <?= e($notification['icon']) ?>
+                                        </div>
 
-                                </div>
+                                        <div class="notification-content">
+                                            <strong>
+                                                <?= e($notification['title']) ?>
+                                            </strong>
 
-                                <span class="unread-dot"></span>
+                                            <p>
+                                                <?= e($notification['message']) ?>
+                                            </p>
+                                        </div>
 
-                            </div>
+                                        <span class="unread-dot"></span>
 
-                            <div class="notification-item unread">
+                                    </div>
 
-                                <div class="notification-circle">
-                                    !
-                                </div>
+                                <?php endforeach; ?>
 
-                                <div class="notification-content">
-
-                                    <strong>Order updates</strong>
-
-                                    <p>
-                                        Check your latest order records.
-                                    </p>
-
-                                    <small>Recent update</small>
-
-                                </div>
-
-                                <span class="unread-dot"></span>
-
-                            </div>
-
-                            <div class="notification-footer">
-
-                                AquaTrack Admin Portal
-
-                            </div>
+                            <?php endif; ?>
 
                         </div>
 
-                    </div>
-
-                    <!-- ADMIN PROFILE -->
-                    <div class="admin-profile">
-
-                        <div class="admin-avatar">
-
-                            <?= e(strtoupper(substr($adminName, 0, 2))) ?>
-
-                        </div>
-
-                        <div class="admin-details">
-
-                            <strong><?= e($adminName) ?></strong>
-
-                            <span>System Administrator</span>
-
+                        <div class="notification-footer">
+                            AquaTrack Admin Portal
                         </div>
 
                     </div>
 
                 </div>
 
-            </header>
+                <!-- ADMIN PROFILE -->
+                <div class="admin-profile">
 
-            <!-- PAGE CONTENT -->
-            <div class="content">
+                    <div class="admin-avatar">
+                        <?= e($adminInitial) ?>
+                    </div>
 
-                <!-- PAGE TITLE -->
-                <section class="page-header">
+                    <div class="admin-details">
+                        <strong><?= e($adminName) ?></strong>
+                        <span>System Administrator</span>
+                    </div>
 
-                    <p class="eyebrow">
-                        CUSTOMER INSIGHTS
-                    </p>
+                </div>
 
+            </div>
+
+        </header>
+
+        <!-- PAGE CONTENT -->
+        <div class="content">
+
+            <section class="page-header">
+
+                <div>
+                    <p class="eyebrow">CUSTOMER INSIGHTS</p>
                     <h1>Top 3 Customers</h1>
-
                     <p>
                         Recognizing customers with the highest number of orders placed.
                     </p>
+                </div>
 
-                </section>
+            </section>
 
-                <!-- CUSTOMER LEADERBOARD -->
-                <section class="leaderboard-card">
+            <?php if ($databaseError !== ''): ?>
 
-                    <!-- LEADERBOARD HEADER -->
-                    <div class="leaderboard-header">
+                <div class="database-error">
+                    Unable to load customer records:
+                    <?= e($databaseError) ?>
+                </div>
 
-                        <div>
+            <?php endif; ?>
 
-                            <h2>Customer Leaderboard</h2>
+            <section class="leaderboard-card">
 
-                            <p>
-                                Ranked by total orders · May 2025
-                            </p>
+                <div class="leaderboard-header">
 
-                        </div>
-
-                        <span class="top-badge">
-                            Top 3 Customers
-                        </span>
-
+                    <div>
+                        <h2>Customer Leaderboard</h2>
+                        <p>Ranked by total orders · Live database records</p>
                     </div>
 
-                    <!-- CUSTOMER RANKING LIST -->
+                    <span class="top-badge">Top 3 Customers</span>
+
+                </div>
+
+                <?php if (empty($customers)): ?>
+
+                    <div class="empty-state">
+                        No customer order records found in the database.
+                    </div>
+
+                <?php else: ?>
+
+                    <!-- RANKING LIST -->
                     <div class="customer-list">
 
                         <?php foreach ($customers as $index => $customer): ?>
 
                             <?php
-
                             $rank = $index + 1;
-
                             $rankClass = getRankClass($rank);
+                            $name = trim($customer['Fullname']);
+                            $words = preg_split('/\s+/', $name);
+                            $initial = '';
 
+                            foreach (array_slice($words, 0, 2) as $word) {
+                                $initial .= strtoupper(substr($word, 0, 1));
+                            }
                             ?>
 
-                            <div class="customer-rank <?= $rank == 1 ? 'first' : '' ?>">
+                            <div class="customer-rank <?= $rank === 1 ? 'first' : '' ?>">
 
-                                <!-- RANK NUMBER -->
                                 <div class="rank-number <?= $rankClass ?>">
-
                                     <?= $rank ?>
-
                                 </div>
 
-                                <!-- CUSTOMER INITIAL -->
                                 <div class="customer-avatar">
-
-                                    <?= e($customer['initial']) ?>
-
+                                    <?= e($initial) ?>
                                 </div>
 
-                                <!-- CUSTOMER INFORMATION -->
                                 <div class="customer-details">
-
-                                    <strong>
-
-                                        <?= e($customer['name']) ?>
-
-                                    </strong>
-
-                                    <span>
-                                        Customer account
-                                    </span>
-
+                                    <strong><?= e($name) ?></strong>
+                                    <span>Customer account</span>
                                 </div>
 
-                                <!-- TOTAL ORDERS -->
                                 <div class="order-count">
-
-                                    <?= $customer['orders'] ?> orders
-
+                                    <?= number_format((int)$customer['TotalOrders']) ?>
+                                    orders
                                 </div>
 
                             </div>
@@ -1124,40 +1195,30 @@ function e($value)
 
                     </div>
 
-                    <!-- CUSTOMER ORDER BAR CHART -->
+                    <!-- BAR CHART -->
                     <div class="chart-section">
 
                         <?php foreach ($customers as $customer): ?>
 
                             <?php
-
                             $percentage =
-                                ($customer['orders'] / $maxOrders) * 100;
-
+                                ((int)$customer['TotalOrders'] / $maxOrders) * 100;
                             ?>
 
                             <div class="bar-row">
 
                                 <span class="bar-name">
-
-                                    <?= e(explode(' ', $customer['name'])[0]) ?>
-
+                                    <?= e($customer['Fullname']) ?>
                                 </span>
 
                                 <div class="bar-track">
-
                                     <div class="bar-fill"
-
-                                        style="width: <?= $percentage ?>%;">
-
+                                         style="width: <?= $percentage ?>%;">
                                     </div>
-
                                 </div>
 
                                 <span class="bar-number">
-
-                                    <?= $customer['orders'] ?>
-
+                                    <?= (int)$customer['TotalOrders'] ?>
                                 </span>
 
                             </div>
@@ -1166,81 +1227,60 @@ function e($value)
 
                     </div>
 
-                    <!-- CUSTOMER DETAILS TABLE -->
-                    <div style="overflow-x:auto;">
+                    <!-- TABLE -->
+                    <div class="table-heading">
+
+                        <h3>Customer Purchase Details</h3>
+
+                        <input type="text"
+                               id="customerSearch"
+                               class="table-search"
+                               placeholder="Search customer...">
+
+                    </div>
+
+                    <div class="table-wrapper">
 
                         <table class="customer-table">
 
                             <thead>
-
                                 <tr>
-
                                     <th>RANK</th>
-
                                     <th>CUSTOMER NAME</th>
-
                                     <th>TOTAL ORDERS</th>
-
                                     <th>CARTONS PURCHASED</th>
-
                                     <th>TOTAL PURCHASE AMOUNT</th>
-
                                 </tr>
-
                             </thead>
 
-                            <tbody>
+                            <tbody id="customerTableBody">
 
                                 <?php foreach ($customers as $index => $customer): ?>
 
-                                    <?php
-
-                                    $rank = $index + 1;
-
-                                    ?>
+                                    <?php $rank = $index + 1; ?>
 
                                     <tr>
 
-                                        <!-- RANK -->
                                         <td>
-
                                             <span class="table-rank <?= getRankClass($rank) ?>">
-
                                                 <?= $rank ?>
-
                                             </span>
-
                                         </td>
 
-                                        <!-- CUSTOMER NAME -->
                                         <td class="table-name">
-
-                                            <?= e($customer['name']) ?>
-
+                                            <?= e($customer['Fullname']) ?>
                                         </td>
 
-                                        <!-- TOTAL ORDERS -->
                                         <td>
-
-                                            <?= number_format($customer['orders']) ?>
-
+                                            <?= number_format((int)$customer['TotalOrders']) ?>
                                         </td>
 
-                                        <!-- CARTONS PURCHASED -->
                                         <td>
-
-                                            <?= number_format($customer['cartons']) ?>
-
+                                            <?= number_format((int)$customer['TotalCartons']) ?>
                                         </td>
 
-                                        <!-- PURCHASE AMOUNT -->
                                         <td class="table-amount">
-
-                                            RM <?= number_format(
-                                                    $customer['amount'],
-                                                    2
-                                                ) ?>
-
+                                            RM <?= number_format((float)$customer['TotalPurchase'], 2) ?>
                                         </td>
 
                                     </tr>
@@ -1251,101 +1291,260 @@ function e($value)
 
                         </table>
 
+                        <div class="empty-state"
+                             id="noSearchResults"
+                             style="display:none;">
+                            No matching customer found.
+                        </div>
+
                     </div>
 
-                </section>
+                <?php endif; ?>
 
-            </div>
+            </section>
 
-        </main>
+        </div>
 
-    </div>
+    </main>
 
-    <!-- JAVASCRIPT -->
-    <script>
-        /* NOTIFICATION ELEMENTS */
+</div>
 
-        const notificationButton =
-            document.getElementById('notificationButton');
+<script>
+/* PAGE SEARCH */
+const pageSearch = document.getElementById('pageSearch');
+const searchSuggestions = document.getElementById('searchSuggestions');
+const sidebarLinks = [...document.querySelectorAll('#sidebarMenu a')];
 
-        const notificationDropdown =
-            document.getElementById('notificationDropdown');
+let selectedSuggestion = -1;
 
-        const notificationDot =
-            document.getElementById('notificationDot');
+pageSearch.addEventListener('input', function () {
+    const value = this.value.toLowerCase().trim();
 
-        const markAllRead =
-            document.getElementById('markAllRead');
+    searchSuggestions.innerHTML = '';
+    selectedSuggestion = -1;
 
-        /* OPEN AND CLOSE NOTIFICATION */
+    if (!value) {
+        searchSuggestions.classList.remove('show');
+        return;
+    }
 
-        notificationButton.addEventListener('click', function(event) {
+    const matches = sidebarLinks.filter(link =>
+        link.textContent.toLowerCase().includes(value)
+    );
 
-            event.stopPropagation();
-
-            notificationDropdown.classList.toggle('show');
-
+    if (matches.length === 0) {
+        searchSuggestions.innerHTML =
+            '<div style="padding:12px;font-size:10px;color:#8299a7;">No matching page found.</div>';
+    } else {
+        matches.forEach(link => {
+            const suggestion = document.createElement('a');
+            suggestion.href = link.href;
+            suggestion.textContent = link.textContent.trim();
+            searchSuggestions.appendChild(suggestion);
         });
+    }
 
-        /* CLOSE NOTIFICATION WHEN CLICK OUTSIDE */
+    searchSuggestions.classList.add('show');
+});
 
-        document.addEventListener('click', function(event) {
+pageSearch.addEventListener('keydown', function (event) {
+    const suggestions = [...searchSuggestions.querySelectorAll('a')];
 
-            if (
-                !notificationDropdown.contains(event.target) &&
-                !notificationButton.contains(event.target)
-            ) {
+    if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        selectedSuggestion = Math.min(
+            selectedSuggestion + 1,
+            suggestions.length - 1
+        );
+    } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        selectedSuggestion = Math.max(selectedSuggestion - 1, 0);
+    } else if (event.key === 'Enter') {
+        event.preventDefault();
 
-                notificationDropdown.classList.remove('show');
+        if (suggestions.length > 0) {
+            const index = selectedSuggestion >= 0
+                ? selectedSuggestion
+                : 0;
 
+            suggestions[index].click();
+        }
+    } else if (event.key === 'Escape') {
+        searchSuggestions.classList.remove('show');
+        return;
+    }
+
+    suggestions.forEach((item, index) => {
+        item.classList.toggle(
+            'selected',
+            index === selectedSuggestion
+        );
+    });
+});
+
+document.addEventListener('click', function (event) {
+    if (!event.target.closest('.topbar-search')) {
+        searchSuggestions.classList.remove('show');
+    }
+});
+
+/* NOTIFICATIONS */
+const notificationButton =
+    document.getElementById('notificationButton');
+
+const notificationDropdown =
+    document.getElementById('notificationDropdown');
+
+const notificationDot =
+    document.getElementById('notificationDot');
+
+const markAllRead =
+    document.getElementById('markAllRead');
+
+const notificationItems = [
+    ...document.querySelectorAll(
+        '.notification-item[data-notification]'
+    )
+];
+
+const notificationStorageKey =
+    'aquatrack_notifications_admin_<?= $adminID ?>';
+
+let readNotifications = [];
+
+try {
+    readNotifications = JSON.parse(
+        localStorage.getItem(notificationStorageKey) || '[]'
+    );
+
+    if (!Array.isArray(readNotifications)) {
+        readNotifications = [];
+    }
+} catch (error) {
+    readNotifications = [];
+}
+
+/* CHECK SAVED READ STATUS */
+notificationItems.forEach(item => {
+    const id = item.dataset.notification;
+
+    if (readNotifications.includes(id)) {
+        item.classList.remove('unread');
+        item.classList.add('read');
+    }
+});
+
+/* UPDATE NOTIFICATION DOT */
+function updateNotificationStatus() {
+
+    const unreadItems = document.querySelectorAll(
+        '.notification-item.unread[data-notification]'
+    );
+
+    notificationDot.style.display =
+        unreadItems.length > 0 ? 'block' : 'none';
+
+    localStorage.setItem(
+        notificationStorageKey,
+        JSON.stringify(readNotifications)
+    );
+}
+
+updateNotificationStatus();
+
+/* OPEN AND CLOSE NOTIFICATION */
+notificationButton.addEventListener('click', function (event) {
+    event.stopPropagation();
+
+    notificationDropdown.classList.toggle('show');
+});
+
+document.addEventListener('click', function (event) {
+    if (
+        !notificationDropdown.contains(event.target) &&
+        !notificationButton.contains(event.target)
+    ) {
+        notificationDropdown.classList.remove('show');
+    }
+});
+
+/* MARK INDIVIDUAL NOTIFICATION AS READ */
+notificationItems.forEach(item => {
+
+    item.addEventListener('click', function () {
+
+        const id = this.dataset.notification;
+
+        if (!readNotifications.includes(id)) {
+            readNotifications.push(id);
+        }
+
+        this.classList.remove('unread');
+        this.classList.add('read');
+
+        updateNotificationStatus();
+    });
+
+});
+
+/* MARK ALL NOTIFICATIONS AS READ */
+markAllRead.addEventListener('click', function () {
+
+    notificationItems.forEach(item => {
+
+        const id = item.dataset.notification;
+
+        if (!readNotifications.includes(id)) {
+            readNotifications.push(id);
+        }
+
+        item.classList.remove('unread');
+        item.classList.add('read');
+
+    });
+
+    updateNotificationStatus();
+
+});
+
+/* CUSTOMER TABLE SEARCH */
+const customerSearch =
+    document.getElementById('customerSearch');
+
+const customerRows =
+    document.querySelectorAll('#customerTableBody tr');
+
+const noSearchResults =
+    document.getElementById('noSearchResults');
+
+if (customerSearch) {
+
+    customerSearch.addEventListener('input', function () {
+
+        const value = this.value.toLowerCase().trim();
+        let visibleCount = 0;
+
+        customerRows.forEach(row => {
+
+            const match = row.textContent
+                .toLowerCase()
+                .includes(value);
+
+            row.style.display = match ? '' : 'none';
+
+            if (match) {
+                visibleCount++;
             }
 
         });
 
-        /* MARK ALL NOTIFICATIONS AS READ */
+        noSearchResults.style.display =
+            visibleCount === 0 ? 'block' : 'none';
 
-        markAllRead.addEventListener('click', function() {
+    });
 
-            document.querySelectorAll('.notification-item').forEach(function(item) {
-
-                item.classList.remove('unread');
-
-                item.classList.add('read');
-
-            });
-
-            notificationDot.style.display = 'none';
-
-        });
-
-        /* SEARCH CUSTOMER TABLE */
-
-        const searchInput =
-            document.getElementById('searchInput');
-
-        searchInput.addEventListener('input', function() {
-
-            const searchValue = this.value.toLowerCase();
-
-            document.querySelectorAll('.customer-table tbody tr').forEach(function(row) {
-
-                row.style.display =
-
-                    row.textContent.toLowerCase().includes(searchValue)
-
-                    ?
-
-                    ''
-
-                    :
-
-                    'none';
-
-            });
-
-        });
-    </script>
+}
+</script>
 
 </body>
-
 </html>
