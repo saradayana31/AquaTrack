@@ -1272,6 +1272,11 @@ button, input, select { font-family: inherit; }
                 <span class="nav-icon">♙</span>
                 <span>Top Customers</span>
             </a>
+            
+            <a href="customer_feedback.php">
+    <span class="nav-icon">✉</span>
+    <span>Customer Feedback</span>
+</a>
 
         </nav>
 

@@ -972,6 +972,11 @@ a {
                 <span class="nav-icon">♙</span>
                 <span>Top Customers</span>
             </a>
+
+            <a href="customer_feedback.php">
+    <span class="nav-icon">✉</span>
+    <span>Customer Feedback</span>
+</a>
         </nav>
 
         <div class="sidebar-bottom">
